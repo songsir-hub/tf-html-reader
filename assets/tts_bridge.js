@@ -157,8 +157,12 @@
     }
     return out;
   }
-  /* Carried over from blog-tts.js v6: fixes "first paragraph read twice" caused
-     by the same DOM node being collected twice or the opening block repeating. */
+  /* Dedupe in three passes, strongest first:
+     1. identical element + text kept back-to-back (re-collected node).
+     2. the opening block repeats at the head of the list (some pages render the
+        lead summary and the full text, so the first N chunks mirror the next N).
+     3. the SAME element was pushed twice anywhere (a lead/teaser <p> that is
+        also present in the body) -- keep only the first occurrence. */
   function dedupeChunks(arr) {
     var out = [], i;
     for (i = 0; i < arr.length; i++) {
@@ -174,7 +178,23 @@
       }
       if (ok) { out = out.slice(0, L).concat(out.slice(2 * L)); break; }
     }
+    if (out.length > 1) {
+      var seenEl = {}, final = [], m;
+      for (m = 0; m < out.length; m++) {
+        if (out[m].el && seenEl[elKey(out[m].el)] === out[m].text) continue;
+        if (out[m].el) seenEl[elKey(out[m].el)] = out[m].text;
+        final.push(out[m]);
+      }
+      out = final;
+    }
     return out;
+  }
+  /* Stable id per DOM node so the third dedupe pass can key on the element
+     without retaining a global registry across pages. */
+  var _elSeq = 0;
+  function elKey(el) {
+    if (el._tfElKey == null) el._tfElKey = 'e' + (++_elSeq);
+    return el._tfElKey;
   }
 
   function collect(root) {
@@ -185,8 +205,19 @@
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.querySelector && el.querySelector(SKIP)) continue;
+      /* Dedupe nested collection: if any SELECTED ancestor of this node has
+         already been collected, its textOf already contains this node's text,
+         so skipping here is what actually prevents "first paragraph twice"
+         (a lead/teaser <p> that duplicates a body <p>). */
+      var dup = false, a = el.parentElement;
+      while (a && a !== root) {
+        if (a.hasAttribute && a.hasAttribute('data-tf-collected')) { dup = true; break; }
+        a = a.parentElement;
+      }
+      if (dup) continue;
       var t = textOf(el);
       if (t.length < 2) continue;
+      el.setAttribute('data-tf-collected', '1');
       var chunks = splitText(t);
       var target = detectLang(t) === 'en' ? en : zh;
       for (var j = 0; j < chunks.length; j++) target.push({ text: chunks[j], el: el });
@@ -213,7 +244,7 @@
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
              gen: 0, timer: null, lastEl: null, view: null,
-             queue: [], nextIdx: 0 };
+             queue: [], nextIdx: 0, _isSeq: false, _seqPos: 0 };
   }
   var S = { zh: newSession('zh'), en: newSession('en') };
   var rateIdx = 1, voiceName = '', barReady = false;
@@ -314,7 +345,12 @@
       fillWindow(s);
       markNow(s, head.el);
       render(); notifyState();
-      if (!s.queue.length) finish(s);
+      if (!s.queue.length) {
+        /* Current language's window drained: advance the zh->en sequence if in
+           sequence mode, otherwise finish. */
+        if (s._isSeq && advanceSequence()) return;
+        finishDefault();
+      }
       return;
     }
   }
@@ -368,8 +404,8 @@
       'border-radius:4px;background:#fff;color:#2b3440;max-width:44vw}' +
     '.__tf_sess{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}' +
     '.__tf_play,.__tf_stop{font:13px/1.2 inherit;padding:6px 12px;border-radius:5px;' +
-      'cursor:pointer;border:1px solid #b9a98c;background:#fff;color:#2b3440}' +
-    '.__tf_play{background:#2f4a63;border-color:#2f4a63;color:#fff;min-width:104px}' +
+      'cursor:pointer;border:1px solid #c9bfa8;background:#fff;color:#2b3440}' +
+    '.__tf_play{background:#e9e0cc;color:#2f4a63;min-width:104px;font-weight:600}' +
     '.__tf_stop{background:#f3ece0}' +
     '.__tf_prog{flex:1;min-width:56px;height:6px;background:#e5ddcb;border-radius:3px;overflow:hidden}' +
     '.__tf_prog i{display:block;height:100%;width:0;background:#8b6f47}' +
@@ -499,7 +535,57 @@
     var target = btns[key === 'en' ? 1 : 0] || btns[0];
     if (target) target.click();
   };
-  window.__tfToggle = function (lang) { onPlayClick(lang === 'en' ? 'en' : 'zh'); };
+  /* Top toolbar "朗读": read both languages in sequence (zh first, then en),
+     playing whichever sessions actually have text. EN stays single-language. */
+  window.__tfReadAll = function () {
+    if (barReady) { beginSequence(true); return; }
+    window.__tfStart('zh');
+  };
+  var _seqLangs = ['zh', 'en'], _seqPos = 0;
+  function beginSequence(fromStart) {
+    var i, lang, total = 0;
+    for (i = 0; i < _seqLangs.length; i++) total += S[_seqLangs[i]].chunks.length;
+    if (!total) return;
+    _seqPos = 0;
+    playSeqStep(fromStart);
+  }
+  function playSeqStep(fromStart) {
+    while (_seqPos < _seqLangs.length && !S[_seqLangs[_seqPos]].chunks.length) _seqPos++;
+    if (_seqPos >= _seqLangs.length) { stopAll(); return; }
+    var lang = _seqLangs[_seqPos];
+    var s = S[lang];
+    killEngine();
+    if (fromStart) s.idx = 0;
+    s.playing = true; s.gen++;
+    s._isSeq = true; s._seqPos = _seqPos;
+    resetQueue(s);
+    fillWindow(s);
+    markNow(s, s.queue[0] ? s.queue[0].el : null);
+    render(); notifyState();
+  }
+  /* Advance the zh->en sequence to the next language with text, or stop.
+     Returns true when a next language was started. */
+  function advanceSequence() {
+    var active = S.zh._isSeq ? S.zh : (S.en._isSeq ? S.en : null);
+    if (!active) return false;
+    active._isSeq = false; active.playing = false;
+    active.queue = []; clearStuck(active); clearMark(active);
+    _seqPos = active._seqPos + 1;
+    var started = false;
+    while (_seqPos < _seqLangs.length) {
+      var nxt = S[_seqLangs[_seqPos]];
+      if (nxt.chunks.length) { playSeqStep(_seqPos === 0); started = true; break; }
+      _seqPos++;
+    }
+    if (!started) { stopAll(); }
+    return started;
+  }
+  function finishDefault() {
+    var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
+    if (!active) { render(); return; }
+    active.playing = false; active.queue = []; clearStuck(active); clearMark(active);
+    render(); notifyState();
+  }
   window.__nativeReadPage = function () { window.__tfStart('zh'); };
   window.__nativeReadStop = function () { stopAll(); };
 

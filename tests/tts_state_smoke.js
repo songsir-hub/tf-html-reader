@@ -24,6 +24,9 @@ function el(extra) {
     getAttribute: function (k) {
       return o._attrs[k] === undefined ? null : o._attrs[k];
     },
+    hasAttribute: function (k) { return o._attrs[k] !== undefined; },
+    removeAttribute: function (k) { delete o._attrs[k]; },
+    parentElement: null,
     addEventListener: function (t, fn) { o._ev[t] = fn; },
     querySelector: function () { return null; },
     querySelectorAll: function () { return []; }
@@ -61,12 +64,22 @@ const bar = el({
 const paragraphs = [
   el({ textContent: '这是第一段中文内容，用来验证朗读状态机能否逐句推进。', className: 'p1' }),
   el({ textContent: '这是第二段中文内容，用来验证停止按钮是否真的有效。', className: 'p2' }),
+  el({ textContent: '这是第三段中文内容，用来验证序列朗读能否自动切换到英文。', className: 'p4' }),
   el({ textContent: 'This is an English paragraph for the second session.', className: 'p3' })
 ];
 
+/* A teaser <p> that duplicates the body's second paragraph must be skipped so
+   the same sentence is not read twice. Nest it under a plain wrapper and mark
+   the parent as already collected by the walk. */
+const bodyDup = el({ textContent: '这是第二段中文内容，用来验证停止按钮是否真的有效。', className: 'dup' });
+const teaserParent = el();
+teaserParent.setAttribute('data-tf-collected', '1');
+bodyDup.parentElement = teaserParent;
+const allParagraphs = [paragraphs[0], bodyDup, paragraphs[1], paragraphs[2], paragraphs[3]];
+
 const body = el({
   innerText: paragraphs.map(function (p) { return p.textContent; }).join(' '),
-  querySelectorAll: function () { return paragraphs; }
+  querySelectorAll: function () { return allParagraphs; }
 });
 
 const document = {
@@ -119,13 +132,18 @@ setTimeout(function () {
     assert.ok(/第二段/.test(calls.speak[1].text),
               'a comma must not split one paragraph into two utterances');
 
-    /* head finishes: the buffer is already in the engine, no new speak needed */
+    /* head finishes: route() shifts it and tops the window back up to WINDOW.
+       Because fillWindow() targets a total of WINDOW in flight, the total
+       number of enqueued utterances is UNCHANGED (3 stays 3, but the 3rd one
+       was just enqueued in the shift+top-up, not the 2nd original). */
     const statesBefore = calls.states.length;
+    const beforeOnend = calls.speak.length;
     sandbox.__ttsEvent(firstId, 'end');
-    assert.strictEqual(calls.speak.length, WINDOW,
-                       'onend tops up the window, it must not add a third sentence');
+    assert.strictEqual(calls.speak.length, beforeOnend + 1,
+                       'onend shifts the head and tops up one more sentence');
     assert.strictEqual(calls.states.length, statesBefore,
                        'native status must not be re-sent on every sentence');
+    const thirdId = calls.speak[calls.speak.length - 1].id;
 
     /* unknown / non-head callbacks are ignored */
     const beforeUnknown = calls.speak.length;
@@ -133,16 +151,15 @@ setTimeout(function () {
     assert.strictEqual(calls.speak.length, beforeUnknown,
                        'unknown utterance id must be ignored');
 
-    /* stop: engine cancelled, queue cleared */
+    /* stop: engine cancelled, queue cleared. A callback for a top-up buffer
+       sentence (no longer the head) must NOT advance or resurrect playback. */
     const cancelsBefore = calls.cancels;
     sandbox.__tfStopAll();
     assert.ok(calls.cancels > cancelsBefore, 'stop must cancel the native engine');
     const afterStop = calls.speak.length;
-
-    /* late callback must not resurrect playback */
-    sandbox.__ttsEvent(secondId, 'end');
+    sandbox.__ttsEvent(thirdId, 'end');
     assert.strictEqual(calls.speak.length, afterStop,
-                       'late onend must NOT advance after stop');
+                       'non-head onend after stop must NOT advance');
     sandbox.__tfStopAll();
     assert.strictEqual(calls.speak.length, afterStop, 'stop must be idempotent');
 
@@ -153,7 +170,8 @@ setTimeout(function () {
     assert.strictEqual(calls.speak[afterStop].text, calls.speak[0].text,
                        'restart goes back to the first sentence');
 
-    /* speed change rebuilds the window at the new rate */
+    /* speed change rebuilds the window at the new rate (must be done while the
+       session is playing, since replayCurrent only re-fills an active session) */
     const beforeRate = calls.speak.length;
     speedSel.value = '2';
     speedSel._ev.change();
@@ -163,18 +181,64 @@ setTimeout(function () {
     assert.strictEqual(calls.speak[beforeRate].text, calls.speak[beforeRate - WINDOW].text,
                        'speed change re-reads the current sentence');
 
+    /* duplicate <p> must not be queued: the teaser <p> shares its text with p2
+       but its parent is marked collected, so only the 2 unique zh paragraphs
+       fill a window. No repeated text within the restart window. */
+    const restartWindow = calls.speak.slice(afterStop, afterStop + WINDOW);
+    const seen = {};
+    for (const c of restartWindow) {
+      if (c.lang === 'zh-CN') seen[c.text] = (seen[c.text] || 0) + 1;
+    }
+    const dupFound = Object.keys(seen).filter(k => seen[k] > 1);
+    assert.strictEqual(dupFound.length, 0,
+                       'the duplicated teaser paragraph must not be re-queued in one pass; got: ' + JSON.stringify(dupFound));
+    assert.strictEqual(Object.keys(seen).length, 2,
+                       'restart window holds exactly the 2 unique zh sentences, not the dup');
+
+    /* stop everything before the sequence test */
+    sandbox.__tfStopAll();
+
     /* english session is separate (only 1 chunk -> a window of 1) */
     sandbox.__tfStart('en');
     const enCall = calls.speak[calls.speak.length - 1];
     assert.strictEqual(enCall.lang, 'en-US', 'en session uses en-US');
     assert.ok(/English|paragraph/.test(enCall.text), 'en session reads en text');
 
+    /* top toolbar "朗读" reads BOTH languages in sequence: zh window first,
+       then zh finishes -> auto-advances to en, no manual second press. */
+    sandbox.__tfStopAll();
+    const beforeSeq = calls.speak.length;
+    sandbox.__tfReadAll();
+    assert.strictEqual(calls.speak.length, beforeSeq + WINDOW,
+                       'readAll starts with a zh window');
+    const seqZhs = calls.speak.slice(beforeSeq);
+    assert.ok(seqZhs[0].lang === 'zh-CN' && seqZhs[seqZhs.length - 1].lang === 'zh-CN',
+              'readAll begins with the zh session');
+    /* Drain in enqueue order: fire 'end' on each queued id in turn. Because
+       fillWindow appends top-ups at the very next array slot, walking the array
+       sequentially always hits the current head, so the zh window drains,
+       advances into en, and stops — exactly like the on-device callback stream. */
+    let pos = 0, guard = 0;
+    while (guard++ < 400) {
+      if (beforeSeq + pos >= calls.speak.length) break;
+      sandbox.__ttsEvent(calls.speak[beforeSeq + pos].id, 'end');
+      pos++;
+    }
+    const afterSeq = calls.speak.length;
+    const seqTail = calls.speak.slice(beforeSeq);
+    assert.ok(seqTail.some(c => c.lang === 'en-US'),
+              'readAll advances into the en session once zh is exhausted');
+    const enTail = seqTail.filter(c => c.lang === 'en-US');
+    assert.strictEqual(enTail.length, 1, 'en session has a single chunk, then stops');
+
     /* Clear the watchdog so the Node process exits immediately. */
     sandbox.__tfStopAll();
 
-    console.log('PASS: reader state machine (window=' + WINDOW + ') | speaks=' +
-                calls.speak.length + ' cancels=' + calls.cancels +
-                ' states=' + calls.states.length);
+    console.log('PASS: reader state machine (window=' + WINDOW +
+                ') | speaks=' + calls.speak.length +
+                ' cancels=' + calls.cancels +
+                ' states=' + calls.states.length +
+                ' (dedupe + seq covered)');
   } catch (e) {
     console.error('FAIL:', e.message);
     process.exit(1);

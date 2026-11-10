@@ -126,7 +126,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onClick(View v) { showChapterList(); }
         });
         addButton(bar, "朗读", new View.OnClickListener() {
-            public void onClick(View v) { safeJs("window.__tfStart&&window.__tfStart('zh')"); }
+            public void onClick(View v) { safeJs("window.__tfReadAll&&window.__tfReadAll()"); }
         });
         addButton(bar, "EN", new View.OnClickListener() {
             public void onClick(View v) { safeJs("window.__tfStart&&window.__tfStart('en')"); }
