@@ -14,8 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Converts non-HTML book formats into HTML the WebView can display (and the
@@ -28,6 +26,10 @@ import java.util.regex.Pattern;
  * Deliberately no third-party dependency: java.util.zip plus the platform's
  * XmlPullParser cover all of it. Fidelity is intentionally limited to what
  * matters for reading: paragraphs, headings, bold/italic, inline images.
+ *
+ * Namespace note: XmlPullParserFactory is used with namespaceAware(false), so
+ * getName() returns the raw qualified name ("w:p", "ncx:navPoint") on Android.
+ * Every element/attribute comparison therefore goes through localName().
  */
 public class FormatConverter {
 
@@ -38,6 +40,8 @@ public class FormatConverter {
 
     private final ContentResolver cr;
     private final ZipIndex zips;
+    /** mount(lower) -> parsed spine. Ephemeral; invalidated by owner identity. */
+    private final Map<String, EpubInfo> epubCache = new HashMap<String, EpubInfo>();
 
     public FormatConverter(ContentResolver cr, ZipIndex zips) {
         this.cr = cr;
@@ -93,6 +97,19 @@ public class FormatConverter {
         "blockquote{border-left-color:#5a5240;color:#a8a091}" +
         "hr{border-top-color:#3a372f}}";
 
+    /** Fixed chapter bar injected into EPUB chapter pages. */
+    private static final String CHAPNAV_CSS =
+        "#__tf_chapnav{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;" +
+        "display:flex;gap:1px;background:#d6cbb2;border-top:1px solid #bdb096;" +
+        "font:15px/1.25 system-ui,-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;" +
+        "box-shadow:0 -2px 9px rgba(0,0,0,.12);padding-bottom:env(safe-area-inset-bottom)}" +
+        "#__tf_chapnav a{flex:1;min-width:0;text-align:center;padding:12px 3px;" +
+        "color:#33485e;text-decoration:none;background:#faf7ef;" +
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+        "#__tf_chapnav a:active{background:#e6d9b8}" +
+        "#__tf_chapnav a.__dis{color:#a99f8b;pointer-events:none}" +
+        "body{padding-bottom:72px!important}";
+
     private static String escapeHtml(String s) {
         if (s == null) return "";
         StringBuilder b = new StringBuilder(s.length() + 16);
@@ -115,6 +132,9 @@ public class FormatConverter {
                "<title>" + escapeHtml(title) + "</title><style>" + SHELL_CSS + "</style></head><body>";
     }
     private static String shellFoot() { return "</body></html>"; }
+    private static String warn(String s) {
+        return "<div class=\"warn\">" + s + "</div>";
+    }
 
     /* ===================== plain text ===================== */
 
@@ -240,8 +260,7 @@ public class FormatConverter {
 
         XmlPullParser p = newParser(xml);
         if (p == null) {
-            body.append("<div class=\"warn\">这个文件无法解析。若它是旧版 .doc 格式，")
-                .append("请用 Word/WPS 另存为 .docx 后再打开。</div>");
+            body.append(warn("这个文件无法解析。若它是旧版 .doc 格式，请用 Word/WPS 另存为 .docx 后再打开。"));
             return cap(shellHead(title) + body + shellFoot());
         }
 
@@ -251,13 +270,11 @@ public class FormatConverter {
         StringBuilder inline = new StringBuilder();
         StringBuilder images = new StringBuilder();
         boolean inText = false;
-        int listDepth = 0;
-        boolean inNumList = false;
 
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                String name = p.getName();
+                String name = localName(p.getName());
                 if (ev == XmlPullParser.START_TAG) {
                     if ("p".equals(name)) {
                         inline.setLength(0);
@@ -289,8 +306,6 @@ public class FormatConverter {
                     } else if ("u".equals(name)) {
                         String v = attr(p, "val");
                         underline = !(v != null && v.equalsIgnoreCase("none"));
-                    } else if ("numPr".equals(name)) {
-                        inNumList = true;
                     } else if ("t".equals(name)) {
                         inText = true;
                     } else if ("tab".equals(name) || "br".equals(name) || "cr".equals(name)) {
@@ -322,7 +337,6 @@ public class FormatConverter {
                             }
                             if (hasImg) blocks.add(images.toString());
                         }
-                        inNumList = false;
                     }
                 }
                 ev = p.next();
@@ -333,7 +347,7 @@ public class FormatConverter {
 
         for (int i = 0; i < blocks.size(); i++) body.append(blocks.get(i));
         if (blocks.isEmpty()) {
-            body.append("<div class=\"warn\">这个 Word 文档里没有读到文字内容。</div>");
+            body.append(warn("这个 Word 文档里没有读到文字内容。若它是旧版 .doc，请另存为 .docx。"));
         }
         return cap(shellHead(title) + body + shellFoot());
     }
@@ -354,7 +368,7 @@ public class FormatConverter {
     /** rId -> inner media path, parsed from word/_rels/document.xml.rels. */
     private Map<String, String> readDocxRels(ZipIndex.Container c, String docPath) {
         Map<String, String> out = new HashMap<String, String>();
-        String relPath = null;
+        String relPath;
         int slash = docPath.lastIndexOf('/');
         if (slash >= 0) {
             relPath = docPath.substring(0, slash) + "/_rels/"
@@ -369,7 +383,7 @@ public class FormatConverter {
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                if (ev == XmlPullParser.START_TAG && "Relationship".equals(p.getName())) {
+                if (ev == XmlPullParser.START_TAG && "Relationship".equals(localName(p.getName()))) {
                     String id = attr(p, "Id");
                     String target = attr(p, "Target");
                     String type = attr(p, "Type");
@@ -378,8 +392,7 @@ public class FormatConverter {
                         String t = target;
                         while (t.startsWith("/")) t = t.substring(1);
                         /* Targets are relative to word/ */
-                        String abs = t.startsWith("word/") ? t
-                                   : ("word/" + t);
+                        String abs = t.startsWith("word/") ? t : ("word/" + t);
                         String norm = ZipIndex.normalizeInner(abs);
                         if (norm != null) out.put(id, norm);
                     }
@@ -392,54 +405,80 @@ public class FormatConverter {
 
     /* ===================== EPUB ===================== */
 
-    /**
-     * Convert an .epub into a chapter list page. Resolves
-     * META-INF/container.xml -> the .opf -> spine order, so the emitted order is
-     * the reading order the book declares (not filesystem order).
-     */
-    public byte[] epubToHtml(ZipIndex.Container c, String title) {
+    /** Parsed spine, cached per mounted container so chapter pages can find neighbours. */
+    private static final class EpubInfo {
+        final ZipIndex.Container owner;
+        /** normalized absolute inner paths, in declared reading order */
+        final List<String> paths = new ArrayList<String>();
+        /** inner path -> chapter label */
+        final Map<String, String> titles = new HashMap<String, String>();
+        String warning = null;
+        EpubInfo(ZipIndex.Container owner) { this.owner = owner; }
+    }
+
+    private synchronized EpubInfo epubInfo(ZipIndex.Container c) {
         if (c == null) return null;
-        StringBuilder body = new StringBuilder(4096);
-        body.append("<h1>").append(escapeHtml(title == null ? "未命名" : title)).append("</h1>");
+        String key = c.mount.toLowerCase(Locale.US);
+        EpubInfo info = epubCache.get(key);
+        if (info != null && info.owner == c) return info;
+        info = buildEpubInfo(c);
+        epubCache.put(key, info);
+        return info;
+    }
 
+    private EpubInfo buildEpubInfo(ZipIndex.Container c) {
+        EpubInfo info = new EpubInfo(c);
         if (zips.isDrmEpub(c)) {
-            body.append("<div class=\"warn\">这本书带有 DRM 加密保护（META-INF/encryption.xml），")
-                .append("本阅读器无法解密，因此看不到正文。请选用无 DRM 的版本。</div>");
-            return cap(shellHead(title) + body + shellFoot());
+            info.warning = "这本书带有 DRM 加密保护（META-INF/encryption.xml），本阅读器无法解密，因此看不到正文。请选用无 DRM 的版本。";
+            return info;
         }
-
         String opfPath = epubOpfPath(c);
         if (opfPath == null) {
-            body.append("<div class=\"warn\">这本书的结构无法识别（缺少 META-INF/container.xml 或 .opf），")
-                .append("可能不是标准 EPUB。</div>");
-            return cap(shellHead(title) + body + shellFoot());
+            info.warning = "这本书的结构无法识别（找不到 .opf 清单文件），可能不是标准 EPUB，或压缩包已损坏。";
+            return info;
         }
-
         List<String> spine = new ArrayList<String>();
         Map<String, String> titles = new HashMap<String, String>();
         String baseDir = opfPath.lastIndexOf('/') >= 0
                 ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1) : "";
         parseOpf(c, opfPath, spine, titles);
-
         if (spine.isEmpty()) {
-            body.append("<div class=\"warn\">这个 EPUB 没有可读的章节（spine 为空）。</div>");
-            return cap(shellHead(title) + body + shellFoot());
+            info.warning = "这个 EPUB 没有可读的章节（spine 为空）。";
+            return info;
         }
-
-        body.append("<p class=\"meta\">共 ").append(spine.size()).append(" 章</p>");
-        body.append("<div class=\"toolist\">");
-        int shown = 0;
-        for (int i = 0; i < spine.size() && shown < MAX_CHAPTERS; i++) {
-            String href = spine.get(i);
-            String abs = resolveWithin(baseDir, href);
+        for (int i = 0; i < spine.size(); i++) {
+            String abs = resolveWithin(baseDir, spine.get(i));
             if (abs == null) continue;
             String real = zips.firstPresent(c, abs);
             if (real == null) continue;
-            /* titles are keyed by the normalized absolute path */
+            info.paths.add(real);
             String label = titles.get(abs);
-            if (label == null || label.trim().length() == 0) {
-                label = "第 " + (shown + 1) + " 章";
-            }
+            if (label == null) label = titles.get(real);
+            if (label != null) info.titles.put(real, label.trim());
+        }
+        if (info.paths.isEmpty()) {
+            info.warning = "章节文件都在容器里找不到，这本书可能已损坏，或章节路径写法特殊。";
+        }
+        return info;
+    }
+
+    /** Convert an .epub into a chapter list page, in the declared reading order. */
+    public byte[] epubToHtml(ZipIndex.Container c, String title) {
+        if (c == null) return null;
+        StringBuilder body = new StringBuilder(4096);
+        body.append("<h1>").append(escapeHtml(title == null ? "未命名" : title)).append("</h1>");
+        EpubInfo info = epubInfo(c);
+        if (info.warning != null) {
+            body.append(warn(info.warning));
+            return cap(shellHead(title) + body + shellFoot());
+        }
+        body.append("<p class=\"meta\">共 ").append(info.paths.size()).append(" 章 · 点章节进入后可用底部导航连续翻章</p>");
+        body.append("<div class=\"toolist\">");
+        int shown = 0;
+        for (int i = 0; i < info.paths.size() && shown < MAX_CHAPTERS; i++) {
+            String real = info.paths.get(i);
+            String label = info.titles.get(real);
+            if (label == null || label.trim().length() == 0) label = "第 " + (shown + 1) + " 章";
             String src = "/" + c.mount + "/" + real;
             body.append("<a href=\"").append(escapeHtml(encodeUrl(src))).append("\">")
                 .append("<span class=\"idx\">").append(shown + 1).append("</span>")
@@ -448,42 +487,78 @@ public class FormatConverter {
             shown++;
         }
         body.append("</div>");
-        if (shown == 0) {
-            body.append("<div class=\"warn\">章节文件都在容器里找不到，这本书可能已损坏。</div>");
-        }
         return cap(shellHead(title) + body + shellFoot());
     }
 
-    /** Follow META-INF/container.xml to the package (.opf) document. */
+    /**
+     * Fixed prev / TOC / next bar for a chapter page. Returns null when this page
+     * is not a spine chapter (so ordinary EPUB assets are left untouched).
+     */
+    public synchronized String chapterNav(String mount, String innerPath) {
+        ZipIndex.Container c = zips.get(mount);
+        if (c == null || !isEpub(mount) || innerPath == null) return null;
+        String want = ZipIndex.normalizeInner(innerPath);
+        if (want == null) return null;
+        EpubInfo info = epubInfo(c);
+        int idx = -1;
+        for (int i = 0; i < info.paths.size(); i++) {
+            if (info.paths.get(i).equalsIgnoreCase(want)) { idx = i; break; }
+        }
+        if (idx < 0) return null;
+
+        String toc = "/" + encodeUrl(c.mount);
+        String prev = idx > 0 ? ("/" + encodeUrl(c.mount) + "/" + encodeUrl(info.paths.get(idx - 1))) : null;
+        String next = idx + 1 < info.paths.size()
+                ? ("/" + encodeUrl(c.mount) + "/" + encodeUrl(info.paths.get(idx + 1))) : null;
+
+        StringBuilder h = new StringBuilder(1024);
+        h.append("<style>").append(CHAPNAV_CSS).append("</style>");
+        h.append("<div id=\"__tf_chapnav\">");
+        if (prev != null) h.append("<a href=\"").append(escapeHtml(prev)).append("\">‹ 上一章</a>");
+        else h.append("<a class=\"__dis\">‹ 上一章</a>");
+        h.append("<a href=\"").append(escapeHtml(toc)).append("\">目录 ")
+         .append(idx + 1).append('/').append(info.paths.size()).append("</a>");
+        if (next != null) h.append("<a href=\"").append(escapeHtml(next)).append("\">下一章 ›</a>");
+        else h.append("<a class=\"__dis\">已是最后一章</a>");
+        h.append("</div>");
+        return h.toString();
+    }
+
+    /** Follow META-INF/container.xml to the package (.opf) document, with a full scan fallback. */
     private String epubOpfPath(ZipIndex.Container c) {
         byte[] xml = zips.readEntry(c, "META-INF/container.xml");
-        if (xml == null) {
-            String guess = zips.firstPresent(c, "content.opf", "OEBPS/content.opf",
-                                             "OPS/content.opf", "EPUB/content.opf");
-            return guess;
-        }
-        XmlPullParser p = newParser(xml);
-        if (p == null) return null;
-        try {
-            int ev = p.getEventType();
-            while (ev != XmlPullParser.END_DOCUMENT) {
-                if (ev == XmlPullParser.START_TAG && "rootfile".equals(p.getName())) {
-                    String fp = attr(p, "full-path");
-                    if (fp != null) {
-                        String norm = ZipIndex.normalizeInner(fp);
-                        if (norm != null) return norm;
+        if (xml != null) {
+            XmlPullParser p = newParser(xml);
+            if (p != null) {
+                try {
+                    int ev = p.getEventType();
+                    while (ev != XmlPullParser.END_DOCUMENT) {
+                        if (ev == XmlPullParser.START_TAG && "rootfile".equals(localName(p.getName()))) {
+                            String fp = attr(p, "full-path");
+                            if (fp != null) {
+                                String norm = ZipIndex.normalizeInner(decodeUrl(fp));
+                                if (norm != null && zips.firstPresent(c, norm) != null) return norm;
+                            }
+                        }
+                        ev = p.next();
                     }
-                }
-                ev = p.next();
+                } catch (Exception ignored) {}
             }
-        } catch (Exception ignored) {}
+        }
+        String guess = zips.firstPresent(c, "content.opf", "OEBPS/content.opf",
+                                         "OPS/content.opf", "EPUB/content.opf");
+        if (guess != null) return guess;
+        /* Non-standard layout: accept the first .opf anywhere in the container. */
+        List<String> names = zips.entryNames(c);
+        for (int i = 0; i < names.size(); i++) {
+            if (names.get(i).toLowerCase(Locale.US).endsWith(".opf")) return names.get(i);
+        }
         return null;
     }
 
     /**
      * Populate spine order and per-file titles. Spine gives the reading order;
-     * titles come from the NCX (EPUB2) or nav document (EPUB3), falling back to
-     * the first heading found inside each chapter file.
+     * titles come from the NCX (EPUB2) or nav document (EPUB3).
      */
     private void parseOpf(ZipIndex.Container c, String opfPath,
                           List<String> spine, Map<String, String> titles) {
@@ -492,6 +567,7 @@ public class FormatConverter {
         XmlPullParser p = newParser(xml);
         if (p == null) return;
         Map<String, String> idToHref = new HashMap<String, String>();
+        Map<String, String> lowerIds = new HashMap<String, String>();
         List<String> idOrder = new ArrayList<String>();
         List<String> idrefs = new ArrayList<String>();
         String ncxHref = null, navHref = null;
@@ -499,30 +575,29 @@ public class FormatConverter {
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                if (ev == XmlPullParser.START_TAG && "item".equals(p.getName())) {
+                String nm = ev == XmlPullParser.START_TAG ? localName(p.getName()) : null;
+                if (ev == XmlPullParser.START_TAG && "item".equals(nm)) {
                     String id = attr(p, "id");
                     String href = attr(p, "href");
                     String mt = attr(p, "media-type");
                     String props = attr(p, "properties");
                     if (id != null && href != null) {
                         idToHref.put(id, href);
+                        lowerIds.put(id.toLowerCase(Locale.US), href);
                         idOrder.add(id);
                     }
                     if (href != null) {
-                        if (mt != null && mt.toLowerCase(Locale.US).contains("dtbncx")) {
-                            ncxHref = href;
-                        }
-                        if (props != null && props.toLowerCase(Locale.US).contains("nav")) {
-                            navHref = href;
-                        }
+                        if (mt != null && mt.toLowerCase(Locale.US).contains("dtbncx")) ncxHref = href;
+                        if (props != null && props.toLowerCase(Locale.US).contains("nav")) navHref = href;
                     }
-                } else if (ev == XmlPullParser.START_TAG && "spine".equals(p.getName())) {
+                } else if (ev == XmlPullParser.START_TAG && "spine".equals(nm)) {
                     String toc = attr(p, "toc");
                     if (toc != null) {
                         String h = idToHref.get(toc);
+                        if (h == null) h = lowerIds.get(toc.toLowerCase(Locale.US));
                         if (h != null) ncxHref = h;
                     }
-                } else if (ev == XmlPullParser.START_TAG && "itemref".equals(p.getName())) {
+                } else if (ev == XmlPullParser.START_TAG && "itemref".equals(nm)) {
                     String idref = attr(p, "idref");
                     if (idref != null) idrefs.add(idref);
                 }
@@ -534,7 +609,9 @@ public class FormatConverter {
                 ? opfPath.substring(0, opfPath.lastIndexOf('/') + 1) : "";
 
         for (int i = 0; i < idrefs.size(); i++) {
-            String href = idToHref.get(idrefs.get(i));
+            String ref = idrefs.get(i);
+            String href = idToHref.get(ref);
+            if (href == null) href = lowerIds.get(ref.toLowerCase(Locale.US));
             if (href != null) spine.add(href);
         }
         if (spine.isEmpty()) {
@@ -542,9 +619,8 @@ public class FormatConverter {
                 String href = idToHref.get(idOrder.get(i));
                 if (href == null) continue;
                 String lc = href.toLowerCase(Locale.US);
-                if (lc.endsWith(".xhtml") || lc.endsWith(".html") || lc.endsWith(".htm")) {
-                    spine.add(href);
-                }
+                if (lc.endsWith(".xhtml") || lc.endsWith(".html") || lc.endsWith(".htm")
+                    || lc.endsWith(".xht") || lc.endsWith(".xml")) spine.add(href);
             }
         }
 
@@ -553,6 +629,33 @@ public class FormatConverter {
         if (titles.isEmpty() && navHref != null) {
             readNavTitles(c, resolveWithin(baseDir, navHref), baseDir, titles);
         }
+        /* EPUB3 books without a usable nav still get labels from the spine page itself. */
+        if (titles.isEmpty() && navHref == null) {
+            for (int i = 0; i < spine.size(); i++) {
+                String abs = resolveWithin(baseDir, spine.get(i));
+                if (abs == null) continue;
+                String real = zips.firstPresent(c, abs);
+                if (real == null) continue;
+                byte[] data = zips.readEntry(c, real);
+                String label = firstHeading(data);
+                if (label != null) titles.put(abs, label);
+            }
+        }
+    }
+
+    /** Best-effort chapter label from the first heading/title inside a chapter file. */
+    private static String firstHeading(byte[] data) {
+        if (data == null) return null;
+        int n = Math.min(data.length, 8192);
+        String s = new String(data, 0, n).toLowerCase(Locale.US);
+        int t = s.indexOf("<title");
+        if (t < 0) return null;
+        int gt = s.indexOf('>', t);
+        if (gt < 0) return null;
+        int end = s.indexOf("</title", gt);
+        if (end <= gt + 1 || end - gt > 300) return null;
+        return new String(data, gt + 1, Math.min(end - gt - 1, 200)).trim()
+                .replaceAll("<[^>]+>", "").trim();
     }
 
     /** Parse an NCX navMap into href -> label. */
@@ -571,7 +674,7 @@ public class FormatConverter {
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                String nm = p.getName();
+                String nm = localName(p.getName());
                 if (ev == XmlPullParser.START_TAG) {
                     if ("content".equals(nm)) {
                         curSrc = attr(p, "src");
@@ -588,11 +691,9 @@ public class FormatConverter {
                         if (curSrc != null) {
                             String key = stripFragment(curSrc);
                             String abs = resolveWithin(ncxDir, key);
-                            if (abs != null && label.toString().trim().length() > 0) {
-                                String k = abs;
-                                if (!titles.containsKey(k)) {
-                                    titles.put(k, label.toString().trim());
-                                }
+                            if (abs != null && label.toString().trim().length() > 0
+                                && !titles.containsKey(abs)) {
+                                titles.put(abs, label.toString().trim());
                             }
                         }
                         curSrc = null;
@@ -619,7 +720,7 @@ public class FormatConverter {
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                String nm = p.getName();
+                String nm = localName(p.getName());
                 if (ev == XmlPullParser.START_TAG && "a".equals(nm)) {
                     curHref = attr(p, "href");
                     label.setLength(0);
@@ -664,6 +765,13 @@ public class FormatConverter {
 
     /* ===================== utilities ===================== */
 
+    /** Strip a namespace prefix: "w:p" -> "p", "ncx:navPoint" -> "navPoint". */
+    private static String localName(String s) {
+        if (s == null) return null;
+        int i = s.indexOf(':');
+        return i >= 0 ? s.substring(i + 1) : s;
+    }
+
     private static XmlPullParser newParser(byte[] data) {
         if (data == null) return null;
         try {
@@ -680,20 +788,18 @@ public class FormatConverter {
     /** Attribute by local name, ignoring any namespace prefix. */
     private static String attr(XmlPullParser p, String name) {
         for (int i = 0; i < p.getAttributeCount(); i++) {
-            String an = p.getAttributeName(i);
+            String an = localName(p.getAttributeName(i));
             if (an != null && an.equals(name)) return p.getAttributeValue(i);
         }
         return null;
     }
 
-    /** Attribute matching by suffix, for namespaced names like r:embed. */
-    private static String attrNs(XmlPullParser p, String localName) {
+    /** Attribute matching by local name, for namespaced names like r:embed. */
+    private static String attrNs(XmlPullParser p, String local) {
         for (int i = 0; i < p.getAttributeCount(); i++) {
             String an = p.getAttributeName(i);
             if (an == null) continue;
-            if (an.equals(localName) || an.endsWith(":" + localName)) {
-                return p.getAttributeValue(i);
-            }
+            if (an.equals(local) || localName(an).equals(local)) return p.getAttributeValue(i);
         }
         return null;
     }

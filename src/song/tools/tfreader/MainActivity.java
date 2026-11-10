@@ -243,9 +243,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     private void changeZoom(int delta) {
-        textZoom += delta;
-        if (textZoom < 60) textZoom = 60;
-        if (textZoom > 200) textZoom = 200;
+        int next = textZoom + delta;
+        /* The old 200% ceiling made A+ stop responding on large EPUB pages.
+           Allow genuine large print; only the physical sanity bounds remain. */
+        if (next < 50) { next = 50; toast("字号已到最小 50%"); }
+        if (next > 400) { next = 400; toast("字号已到最大 400%"); }
+        if (next == textZoom) return;
+        textZoom = next;
         web.getSettings().setTextZoom(textZoom);
     }
 

@@ -139,11 +139,22 @@ public class LocalHttpServer {
                 byte[] data = zips.readEntry(c, split[1]);
                 if (data == null) { notFound(out, method); return; }
                 String mime = SafIndex.mimeOf(split[1]);
-                boolean isHtml = mime.equals("text/html");
+                /* Some EPUBs name their chapters .xml (or give them no known
+                   suffix) even though the bytes are XHTML. Serving those as
+                   application/xml makes the WebView show an XML tree instead of
+                   the book, which reads as "this EPUB won't open". */
+                boolean isHtml = mime.equals("text/html") || looksLikeHtml(data);
                 if (isHtml) {
                     String charset = detectCharset(data);
+                    byte[] page = injectBridge(data);
+                    String nav = conv.chapterNav(split[0], split[1]);
+                    if (nav != null) {
+                        try {
+                            page = injectBeforeBodyEnd(page, nav.getBytes("UTF-8"));
+                        } catch (Exception ignored) {}
+                    }
                     write(out, method, 200, "OK", "text/html; charset=" + charset,
-                            injectBridge(data), -1, -1, -1, null);
+                            page, -1, -1, -1, null);
                 } else {
                     write(out, method, 200, "OK", withCharset(mime),
                             data, -1, -1, -1, null);
@@ -342,6 +353,35 @@ public class LocalHttpServer {
             }
         }
         return "utf-8";
+    }
+
+    /** Cheap content sniff for container chapters whose suffix lies about their type. */
+    private static boolean looksLikeHtml(byte[] data) {
+        if (data == null) return false;
+        int n = Math.min(data.length, 1024);
+        String head = new String(data, 0, n).toLowerCase(Locale.US);
+        return head.contains("<html") || head.contains("<!doctype html")
+            || head.contains("<body");
+    }
+
+    /** Insert a fragment just before </body> (case-insensitive), or append it. */
+    private static byte[] injectBeforeBodyEnd(byte[] html, byte[] fragment) {
+        int limit = html.length;
+        int at = -1;
+        for (int i = 0; i + 6 < limit; i++) {
+            if ((html[i] & 0xFF) == '<' && lower(html[i + 1]) == '/' &&
+                    lower(html[i + 2]) == 'b' && lower(html[i + 3]) == 'o' &&
+                    lower(html[i + 4]) == 'd' && lower(html[i + 5]) == 'y') {
+                at = i;
+                break;
+            }
+        }
+        if (at < 0) at = limit;
+        byte[] out = new byte[html.length + fragment.length];
+        System.arraycopy(html, 0, out, 0, at);
+        System.arraycopy(fragment, 0, out, at, fragment.length);
+        System.arraycopy(html, at, out, at + fragment.length, html.length - at);
+        return out;
     }
 
     private static byte[] injectBridge(byte[] html) {
