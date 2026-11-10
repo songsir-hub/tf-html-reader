@@ -19,6 +19,7 @@ public class SafIndex {
     private final ContentResolver cr;
     private final Map<String, Uri> files = new HashMap<String, Uri>();
     private final Map<String, String> lower = new HashMap<String, String>();
+    /** Everything the reader can OPEN (html + convertible book formats). */
     private final List<String> htmlFiles = new ArrayList<String>();
     private Uri treeUri;
 
@@ -38,6 +39,14 @@ public class SafIndex {
         catch (Exception e) { return; }
         walk(rootId, "", 0);
         Collections.sort(htmlFiles, String.CASE_INSENSITIVE_ORDER);
+    }
+
+    /** Extensions the reader can display, either natively or via conversion. */
+    private static boolean openable(String rel) {
+        String lc = rel.toLowerCase(Locale.US);
+        return lc.endsWith(".html") || lc.endsWith(".htm")
+            || lc.endsWith(".txt") || lc.endsWith(".md") || lc.endsWith(".markdown")
+            || lc.endsWith(".docx") || lc.endsWith(".epub");
     }
 
     private void walk(String docId, String prefix, int depth) {
@@ -66,8 +75,7 @@ public class SafIndex {
                     Uri u = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                     files.put(rel, u);
                     lower.put(rel.toLowerCase(Locale.US), rel);
-                    String lc = rel.toLowerCase(Locale.US);
-                    if (lc.endsWith(".html") || lc.endsWith(".htm")) htmlFiles.add(rel);
+                    if (openable(rel)) htmlFiles.add(rel);
                 }
             }
         } catch (Exception ignored) {

@@ -33,6 +33,8 @@ public class LocalHttpServer {
 
     private final ContentResolver cr;
     private final SafIndex index;
+    private final ZipIndex zips;
+    private final FormatConverter conv;
     private final byte[] bridgeJs;
     private final ExecutorService pool = Executors.newFixedThreadPool(6);
     private ServerSocket server;
@@ -40,10 +42,26 @@ public class LocalHttpServer {
     private volatile boolean running = true;
     private int port = -1;
 
-    public LocalHttpServer(ContentResolver cr, SafIndex index, byte[] bridgeJs) {
+    public LocalHttpServer(ContentResolver cr, SafIndex index, ZipIndex zips,
+                           byte[] bridgeJs) {
         this.cr = cr;
         this.index = index;
+        this.zips = zips;
+        this.conv = new FormatConverter(cr, zips);
         this.bridgeJs = bridgeJs;
+    }
+
+    /** Codec hints for text-like types so the WebView does not guess wrong. */
+    private static String withCharset(String mime) {
+        if (mime == null) return "application/octet-stream";
+        String m = mime.toLowerCase(Locale.US);
+        if (m.startsWith("text/") || m.equals("application/javascript")
+                || m.equals("application/json") || m.equals("application/xml")
+                || m.equals("image/svg+xml")) {
+            if (m.contains("charset")) return mime;
+            return mime + "; charset=utf-8";
+        }
+        return mime;
     }
 
     public void start() throws IOException {
@@ -124,6 +142,65 @@ public class LocalHttpServer {
                 String candidate = rel + "index.html";
                 if (index.exists(candidate)) rel = candidate;
                 else { directoryListing(out, method, rel); return; }
+            }
+
+            /* --- Container entries: /book.docx/word/media/x.png, /b.epub/OEBPS/c1.xhtml --- */
+            String[] split = zips.splitRequest(rel);
+            if (split != null) {
+                ZipIndex.Container c = zips.get(split[0]);
+                if (c == null) { notFound(out, method); return; }
+                byte[] data = zips.readEntry(c, split[1]);
+                if (data == null) { notFound(out, method); return; }
+                String mime = SafIndex.mimeOf(split[1]);
+                boolean isHtml = mime.equals("text/html");
+                if (isHtml) {
+                    String charset = detectCharset(data);
+                    write(out, method, 200, "OK", "text/html; charset=" + charset,
+                            injectBridge(data), -1, -1, -1, null);
+                } else {
+                    write(out, method, 200, "OK", withCharset(mime),
+                            data, -1, -1, -1, null);
+                }
+                return;
+            }
+
+            /* --- Book formats that must be converted before display --- */
+            String lcRel = rel.toLowerCase(Locale.US);
+            boolean isContainerFile = ZipIndex.isContainer(rel)
+                    && !lcRel.endsWith(".zip");   // .zip is browsed, not converted
+
+            if (FormatConverter.convertible(rel) || isContainerFile) {
+                Uri fu = index.resolve(rel);
+                if (fu == null) { notFound(out, method); return; }
+                String title = FormatConverter.titleOf(rel);
+                byte[] page = null;
+                if (FormatConverter.isTxt(rel)) {
+                    page = conv.txtToHtml(fu, rel, title);
+                } else {
+                    ZipIndex.Container c = zips.get(rel);
+                    if (c == null) c = zips.mount(rel, fu);
+                    if (c == null) {
+                        String bad = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
+                            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+                            "<style>body{margin:0;padding:24px;font:16px/1.8 system-ui," +
+                            "\"PingFang SC\",\"Microsoft YaHei\",sans-serif;color:#333;background:#faf8f3}" +
+                            "</style></head><body><h3>" + escapeHtml(title) + "</h3>" +
+                            "<p>无法读取这个文件。它可能不是标准的 " +
+                            (FormatConverter.isEpub(rel) ? "EPUB" : "DOCX") +
+                            "，或者文件已损坏。</p>" +
+                            "<p style=\"color:#888;font-size:14px\">若是旧版 .doc 格式，" +
+                            "请用 Word/WPS 另存为 .docx。</p></body></html>";
+                        write(out, method, 200, "OK", "text/html; charset=utf-8",
+                                bad.getBytes("UTF-8"), -1, -1, -1, null);
+                        return;
+                    }
+                    if (FormatConverter.isEpub(rel)) page = conv.epubToHtml(c, title);
+                    else page = conv.docxToHtml(c, title);
+                }
+                if (page == null) { notFound(out, method); return; }
+                write(out, method, 200, "OK", "text/html; charset=utf-8",
+                        page, -1, -1, -1, null);
+                return;
             }
 
             Uri u = index.resolve(rel);
@@ -222,7 +299,7 @@ public class LocalHttpServer {
           .append("p{color:#666;font-size:14px}</style></head><body data-tf-dir=\"1\">")
           .append("<h1>TF 卡 / ").append(escapeHtml(dir.length() == 0 ? "/" : dir)).append("</h1>");
         if (all.isEmpty()) {
-            sb.append("<p>未找到 HTML 文件。请点顶部「选目录」重新选择 TF 卡文件夹。</p>");
+            sb.append("<p>未找到可读文件。请点顶部「选目录」重新选择 TF 卡文件夹。</p>");
         } else {
             sb.append("<p>共 ").append(all.size()).append(" 个页面</p><ul>");
             for (String rel : all) {

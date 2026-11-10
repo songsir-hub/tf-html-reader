@@ -40,6 +40,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private WebView web;
     private TextView status;
     private SafIndex index;
+    private ZipIndex zips;
     private LocalHttpServer server;
     private TtsBridge tts;
     private byte[] bridgeJs;
@@ -59,8 +60,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
         bridgeJs = readAsset("tts_bridge.js");
         index = new SafIndex(getContentResolver());
+        zips = new ZipIndex(getContentResolver());
         try {
-            server = new LocalHttpServer(getContentResolver(), index, bridgeJs);
+            server = new LocalHttpServer(getContentResolver(), index, zips, bridgeJs);
             server.start();
             baseUrl = "http://127.0.0.1:" + server.getPort() + "/";
         } catch (Exception e) {
@@ -314,6 +316,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         new Thread(new Runnable() {
             public void run() {
                 index.rebuild(tree);
+                zips.clear();
                 final int n = index.size();
                 runOnUiThread(new Runnable() {
                     public void run() {
@@ -331,7 +334,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void showChapterList() {
         final List<String> files = index.getHtmlFiles();
-        if (files.isEmpty()) { toast("未找到 HTML 页面"); return; }
+        if (files.isEmpty()) { toast("未找到可读文件（HTML / TXT / DOCX / EPUB）"); return; }
         String[] items = files.toArray(new String[files.size()]);
         new AlertDialog.Builder(this)
                 .setTitle("选择页面（共 " + files.size() + " 个）")
