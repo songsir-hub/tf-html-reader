@@ -51,19 +51,6 @@ public class LocalHttpServer {
         this.bridgeJs = bridgeJs;
     }
 
-    /** Codec hints for text-like types so the WebView does not guess wrong. */
-    private static String withCharset(String mime) {
-        if (mime == null) return "application/octet-stream";
-        String m = mime.toLowerCase(Locale.US);
-        if (m.startsWith("text/") || m.equals("application/javascript")
-                || m.equals("application/json") || m.equals("application/xml")
-                || m.equals("image/svg+xml")) {
-            if (m.contains("charset")) return mime;
-            return mime + "; charset=utf-8";
-        }
-        return mime;
-    }
-
     public void start() throws IOException {
         server = new ServerSocket(0, 24, InetAddress.getByName("127.0.0.1"));
         port = server.getLocalPort();
@@ -320,6 +307,8 @@ public class LocalHttpServer {
     }
 
     private static String withCharset(String mime) {
+        if (mime == null) return "application/octet-stream";
+        if (mime.contains("charset")) return mime;
         if (mime.startsWith("text/") || mime.equals("application/javascript") ||
                 mime.equals("application/json") || mime.equals("application/xml") ||
                 mime.equals("image/svg+xml")) return mime + "; charset=utf-8";
