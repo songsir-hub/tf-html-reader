@@ -107,7 +107,13 @@
   };
 
   /* ===================== 2. text collection (same rules as blog-tts.js) ==== */
-  var MAXLEN = 80;
+  /* Native TextToSpeech has no Chrome Web Speech's ~15s utterance cutoff, so we
+     can read much longer spans. Every sentence costs one JS->Java->TTS->Java->JS
+     round trip (including runOnUiThread + evaluateJavascript); cutting at every
+     comma produced audible gaps. Split only at sentence-ending punctuation. */
+  var MAXLEN = 180;
+  var END_PUNCT = '\u3002\uFF1F\uFF01\uFF1B\u003B\u0021\u003F';
+  var SOFT_PUNCT = '\u3001\uFF0C\u002C';
   var RATES = [0.8, 1.0, 1.25, 1.5, 1.75];
   var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×'];
   var LABEL = {
@@ -128,18 +134,20 @@
     return cjk > latin ? 'zh' : 'en';
   }
   function hardSplit(s) {
-    var out = [], buf = '';
-    for (var i = 0; i < s.length; i++) {
-      buf += s.charAt(i);
-      if ('\u3001\uFF0C\u002C\u3002\uFF1F\uFF01\u3003\uFF1B\u003B'.indexOf(s.charAt(i)) >= 0 && buf.length > 40) {
-        out.push(buf); buf = '';
-      } else if (buf.length >= MAXLEN) { out.push(buf); buf = ''; }
+    var out = [], buf = '', i, ch;
+    for (i = 0; i < s.length; i++) {
+      ch = s.charAt(i); buf += ch;
+      if (END_PUNCT.indexOf(ch) >= 0 && buf.length > 24) { out.push(buf); buf = ''; }
+      else if (SOFT_PUNCT.indexOf(ch) >= 0 && buf.length >= 120) { out.push(buf); buf = ''; }
+      else if (buf.length >= MAXLEN) { out.push(buf); buf = ''; }
     }
     if (buf) out.push(buf);
     return out;
   }
   function splitText(t) {
-    var rough = t.match(/[^。\uff01\uff00\uff1f\uff1b\u003b\uff0c\u002c]+[。\uff01\uff00\uff1f\uff1b\u003b\uff0c\u002c]?/g) || [t];
+    /* Commas stay inside a sentence; only full stops / questions / exclamations
+       end one. Long runs are still broken by hardSplit as a safety net. */
+    var rough = t.match(/[^。！？!?；;]+[。！？!?；;]?/g) || [t];
     var out = [];
     for (var i = 0; i < rough.length; i++) {
       var s = rough[i].trim();
@@ -196,9 +204,16 @@
   }
 
   /* ===================== 3. reader state machine ===================== */
+  /* WINDOW keeps N sentences queued INSIDE the native TTS engine. onDone must
+     travel through runOnUiThread + evaluateJavascript, which waits behind every
+     scroll and repaint on the main thread. With a buffer already in the engine,
+     a delayed callback can no longer drain the audio queue into silence. */
+  var WINDOW = 2;
+
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
-             gen: 0, currentId: null, timer: null, lastEl: null };
+             gen: 0, timer: null, lastEl: null, view: null,
+             queue: [], nextIdx: 0 };
   }
   var S = { zh: newSession('zh'), en: newSession('en') };
   var rateIdx = 1, voiceName = '', barReady = false;
@@ -206,11 +221,12 @@
   function clearStuck(s) {
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
   }
+  function resetQueue(s) { s.queue = []; s.nextIdx = s.idx; }
   function killEngine() {
     var keys = ['zh', 'en'];
     for (var i = 0; i < keys.length; i++) {
       var s = S[keys[i]];
-      s.playing = false; s.gen++; s.currentId = null; clearStuck(s);
+      s.playing = false; s.gen++; clearStuck(s); s.queue = [];
     }
     try { window.AndroidTts.cancel(); } catch (e) {}
     try { synth.cancel(); } catch (e) {}
@@ -218,17 +234,54 @@
   function stopAll() {
     killEngine();
     S.zh.idx = 0; S.en.idx = 0;
+    S.zh.nextIdx = 0; S.en.nextIdx = 0;
     clearMark(S.zh); clearMark(S.en);
     render(); notifyState();
   }
   function pauseSession() { killEngine(); render(); notifyState(); }
+
+  function makeUtt(s, idx) {
+    var u = new Utterance(s.chunks[idx].text);
+    u.lang = s.lang === 'zh' ? 'zh-CN' : 'en-US';
+    u.rate = RATES[rateIdx];
+    return u;
+  }
+  /* A single watchdog guards the HEAD of the queue. If the engine ever goes
+     completely silent, rebuild the window from current progress. */
+  function armWatchdog(s) {
+    clearStuck(s);
+    if (!s.playing || !s.queue.length) return;
+    var head = s.queue[0], gen = s.gen;
+    var ms = Math.max(30000, head.text.length * 500 + 8000);
+    s.timer = setTimeout(function () {
+      if (!s.playing || s.gen !== gen || !s.queue.length ||
+          s.queue[0].id !== head.id) return;
+      try { window.AndroidTts.cancel(); } catch (e) {}
+      try { synth.cancel(); } catch (e) {}
+      s.queue = []; s.nextIdx = s.idx;
+      fillWindow(s);
+    }, ms);
+  }
+  function fillWindow(s) {
+    if (!s.playing) return;
+    while (s.queue.length < WINDOW && s.nextIdx < s.chunks.length) {
+      var idx = s.nextIdx++;
+      var u = makeUtt(s, idx);
+      s.queue.push({ id: u._id, idx: idx, el: s.chunks[idx].el, text: u.text });
+      synth.speak(u);
+    }
+    armWatchdog(s);
+  }
   function begin(lang, fromStart) {
     killEngine();
     var s = S[lang];
     if (!s.chunks.length) return;
     if (fromStart || s.idx >= s.chunks.length) s.idx = 0;
     s.playing = true; s.gen++;
-    speakCurrent(s);
+    resetQueue(s);
+    fillWindow(s);
+    if (!s.queue.length) { finish(s); return; }
+    markNow(s, s.queue[0].el);
     render(); notifyState();
   }
   function clearMark(s) {
@@ -238,50 +291,31 @@
     s.lastEl = null;
   }
   function markNow(s, el) {
+    /* Several sentences usually share one paragraph. Rewriting className on
+       every sentence forces a style recalculation + repaint for nothing. */
+    if (s.lastEl === el) return;
     clearMark(s);
     s.lastEl = el;
     if (el && el.className) el.className = String(el.className) + ' __tf_active';
   }
   function finish(s) {
-    s.playing = false; s.currentId = null; clearStuck(s); clearMark(s);
+    s.playing = false; s.queue = []; clearStuck(s); clearMark(s);
     render(); notifyState();
   }
-  function speakCurrent(s) {
-    if (!s.playing) return;
-    clearStuck(s);
-    if (s.idx >= s.chunks.length) { finish(s); return; }
-    var c = s.chunks[s.idx];
-    var u = new Utterance(c.text);
-    u.lang = s.lang === 'zh' ? 'zh-CN' : 'en-US';
-    u.rate = RATES[rateIdx];
-    s.currentId = u._id;
-    var gen = s.gen, id = u._id;
-    synth.speak(u);
-    /* Watchdog scales with sentence length: 80 CJK chars at 0.8x can exceed 20s. */
-    var ms = Math.max(20000, c.text.length * 400);
-    s.timer = setTimeout(function () {
-      if (!s.playing || s.gen !== gen || s.currentId !== id) return;
-      s.currentId = null;
-      try { window.AndroidTts.cancel(); } catch (e) {}
-      try { synth.cancel(); } catch (e) {}
-      s.idx++;
-      speakCurrent(s);
-    }, ms);
-    markNow(s, c.el);
-    render(); notifyState();
-  }
-  /* Late callbacks from a cancelled utterance must never advance the queue. */
+  /* Only the head advances. killEngine() empties the queue, so a late callback
+     from a cancelled utterance can never match and resurrect playback. */
   function route(id) {
     var keys = ['zh', 'en'];
     for (var i = 0; i < keys.length; i++) {
       var s = S[keys[i]];
-      if (s.playing && s.currentId === id) {
-        clearStuck(s);
-        s.currentId = null;
-        s.idx++;
-        speakCurrent(s);
-        return;
-      }
+      if (!s.playing || !s.queue.length || s.queue[0].id !== id) continue;
+      var head = s.queue.shift();
+      s.idx = s.queue.length ? s.queue[0].idx : head.idx + 1;
+      fillWindow(s);
+      markNow(s, head.el);
+      render(); notifyState();
+      if (!s.queue.length) finish(s);
+      return;
     }
   }
   function onPlayClick(lang) {
@@ -302,15 +336,22 @@
     if (!active) { render(); return; }
     killEngine();
     active.playing = true; active.gen++;
-    speakCurrent(active);
+    resetQueue(active);
+    fillWindow(active);
     render(); notifyState();
   }
+  var lastStateText = null;
   function notifyState() {
     if (!window.AndroidTts || !window.AndroidTts.onState) return;
     var s = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
+    /* Progress already lives in the injected bar. Keeping the native status
+       line constant means the JS->Java bridge + TextView relayout happens once
+       per session instead of once per sentence. */
     var txt = s ? ('朗读中 · ' + (s.lang === 'zh' ? '中文' : 'English') +
-                   ' ' + (s.idx + 1) + '/' + s.chunks.length + ' · ' + RATE_LABELS[rateIdx])
+                   ' · ' + RATE_LABELS[rateIdx])
                  : '朗读已停止';
+    if (txt === lastStateText) return;
+    lastStateText = txt;
     try { window.AndroidTts.onState(txt); } catch (e) {}
   }
 
@@ -319,7 +360,7 @@
     '#__tf_tts_bar{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
     'background:#f7f4ee;border-top:1px solid #d9d0bd;box-shadow:0 -2px 12px rgba(30,40,55,.14);' +
     'font:14px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
-    'color:#2b3440;padding:8px 10px 10px;max-height:38vh;overflow:auto}' +
+    'color:#2b3440;padding:8px 10px 10px;overflow:visible;touch-action:pan-y}' +
     '#__tf_tts_bar *{box-sizing:border-box}' +
     '.__tf_ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}' +
     '.__tf_ctl label{font-size:12px;color:#6b6152;white-space:nowrap}' +
@@ -331,11 +372,13 @@
     '.__tf_play{background:#2f4a63;border-color:#2f4a63;color:#fff;min-width:104px}' +
     '.__tf_stop{background:#f3ece0}' +
     '.__tf_prog{flex:1;min-width:56px;height:6px;background:#e5ddcb;border-radius:3px;overflow:hidden}' +
-    '.__tf_prog i{display:block;height:100%;width:0;background:#8b6f47;transition:width .2s}' +
+    '.__tf_prog i{display:block;height:100%;width:0;background:#8b6f47}' +
     '.__tf_now{font-size:12px;color:#7a715f;flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
     '.__tf_active{background:#fdf3d8!important;box-shadow:inset 3px 0 0 #b4402f}' +
-    'body{padding-bottom:108px!important}';
+    /* No !important here: pages with their own fixed-height body (NCE-style
+       readers) must keep their layout instead of being forced into ours. */
+    'body{padding-bottom:96px}';
 
   /* Only a bar that actually rendered counts. A page may reference blog-tts.js
      that 404s on the TF card; in that case we must still provide our own bar. */
@@ -413,6 +456,13 @@
     }
     return true;
   }
+  /* Write to the DOM only when the value actually changed. Rewriting innerHTML
+     on every sentence invalidates layout and shows up as scroll jank. */
+  function put(node, prop, val, cache, key) {
+    if (!node || cache[key] === val) return;
+    cache[key] = val;
+    try { node[prop] = val; } catch (e) {}
+  }
   function render() {
     if (!barReady) return;
     var bar = document.getElementById('__tf_tts_bar');
@@ -420,21 +470,22 @@
     var hosts = bar.querySelectorAll('.__tf_sess');
     for (var i = 0; i < hosts.length; i++) {
       var host = hosts[i], lang = host.getAttribute('data-lang'), s = S[lang], l = LABEL[lang];
-      var btn = host.querySelector('.__tf_play');
-      if (s.playing) btn.innerHTML = '&#10073;&#10073; ' + l.pause;
-      else if (s.idx >= s.chunks.length && s.idx > 0) btn.innerHTML = '&#9654; ' + l.restart;
-      else if (s.idx > 0) btn.innerHTML = '&#9654; ' + l.resume;
-      else btn.innerHTML = '&#9654; ' + l.play;
+      if (!s.view) s.view = {};
+      var v = s.view, btnHtml;
+      if (s.playing) btnHtml = '&#10073;&#10073; ' + l.pause;
+      else if (s.idx >= s.chunks.length && s.idx > 0) btnHtml = '&#9654; ' + l.restart;
+      else if (s.idx > 0) btnHtml = '&#9654; ' + l.resume;
+      else btnHtml = '&#9654; ' + l.play;
+      put(host.querySelector('.__tf_play'), 'innerHTML', btnHtml, v, 'btn');
       var total = s.chunks.length || 1;
-      host.querySelector('.__tf_prog i').style.width =
-        Math.round(100 * Math.min(s.idx, total) / total) + '%';
-      var now = host.querySelector('.__tf_now');
+      put(host.querySelector('.__tf_prog i').style, 'width',
+          Math.round(100 * Math.min(s.idx, total) / total) + '%', v, 'prog');
+      var txt = '';
       if (s.playing && s.idx < s.chunks.length) {
         var t = s.chunks[s.idx].text;
-        now.innerHTML = escapeText(t.length > 30 ? t.slice(0, 30) + '…' : t);
-      } else {
-        now.innerHTML = s.idx >= s.chunks.length && s.idx > 0 ? l.done : '';
-      }
+        txt = escapeText(t.length > 30 ? t.slice(0, 30) + '…' : t);
+      } else if (s.idx >= s.chunks.length && s.idx > 0) txt = l.done;
+      put(host.querySelector('.__tf_now'), 'innerHTML', txt, v, 'now');
     }
   }
 

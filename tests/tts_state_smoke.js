@@ -1,15 +1,19 @@
 /* Node smoke test for assets/tts_bridge.js.
    Run: node tests/tts_state_smoke.js
-   Mocks just enough DOM to prove the three invariants that broke on device:
-     1. only ONE utterance is ever in flight
+   Mocks just enough DOM to prove the invariants that matter on device:
+     1. the native engine keeps a WINDOW of sentences queued, so audio
+        continuity does NOT depend on the UI thread delivering onDone promptly
      2. stop is idempotent and immediately silences the engine
-     3. late onend callbacks cannot restart playback after a stop
+     3. late / unknown onend callbacks cannot advance or resurrect playback
+     4. restart, speed changes and language sessions still behave
 */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
+
+const WINDOW = 2;
 
 function el(extra) {
   const o = {
@@ -72,11 +76,7 @@ const document = {
   createElement: function (tag) { return tag === 'div' ? bar : el(); },
   getElementById: function (id) { return id === '__tf_tts_bar' ? bar : null; },
   getElementsByTagName: function () { return []; },
-  querySelector: function (s) {
-    if (s.indexOf('.tts-bar') >= 0) return null;
-    if (s === '.post-content' || s === 'article' || s === 'main') return null;
-    return null;
-  },
+  querySelector: function () { return null; },
   addEventListener: function () {}
 };
 
@@ -107,19 +107,33 @@ setTimeout(function () {
     assert.strictEqual(typeof sandbox.__tfStopAll, 'function', 'stop hook missing');
     assert.ok(sandbox.speechSynthesis, 'speechSynthesis shim missing');
 
-    /* start: one and only one utterance in flight */
+    /* start: a whole WINDOW is queued in one go */
     sandbox.__tfStart('zh');
-    assert.strictEqual(calls.speak.length, 1, 'start must queue exactly 1 utterance');
+    assert.strictEqual(calls.speak.length, WINDOW,
+                       'start must queue a full window, not one sentence');
     const firstId = calls.speak[0].id;
-    assert.ok(/中文|验证|这是/.test(calls.speak[0].text), 'zh session read zh text');
-    assert.strictEqual(calls.speak[0].rate, 1.0, 'default rate is 1.0x');
-
-    /* normal onend advances by exactly one sentence */
-    sandbox.__ttsEvent(firstId, 'end');
-    assert.strictEqual(calls.speak.length, 2, 'onend must advance by one sentence');
     const secondId = calls.speak[1].id;
+    assert.ok(/中文|验证|这是/.test(calls.speak[0].text), 'zh session reads zh text');
+    assert.strictEqual(calls.speak[0].rate, 1.0, 'default rate is 1.0x');
+    /* Fewer sentences = fewer JS<->Java round trips = no audible gaps. */
+    assert.ok(/第二段/.test(calls.speak[1].text),
+              'a comma must not split one paragraph into two utterances');
 
-    /* stop: engine cancelled, no new utterance */
+    /* head finishes: the buffer is already in the engine, no new speak needed */
+    const statesBefore = calls.states.length;
+    sandbox.__ttsEvent(firstId, 'end');
+    assert.strictEqual(calls.speak.length, WINDOW,
+                       'onend tops up the window, it must not add a third sentence');
+    assert.strictEqual(calls.states.length, statesBefore,
+                       'native status must not be re-sent on every sentence');
+
+    /* unknown / non-head callbacks are ignored */
+    const beforeUnknown = calls.speak.length;
+    sandbox.__ttsEvent('unknown-id', 'end');
+    assert.strictEqual(calls.speak.length, beforeUnknown,
+                       'unknown utterance id must be ignored');
+
+    /* stop: engine cancelled, queue cleared */
     const cancelsBefore = calls.cancels;
     sandbox.__tfStopAll();
     assert.ok(calls.cancels > cancelsBefore, 'stop must cancel the native engine');
@@ -127,33 +141,40 @@ setTimeout(function () {
 
     /* late callback must not resurrect playback */
     sandbox.__ttsEvent(secondId, 'end');
-    assert.strictEqual(calls.speak.length, afterStop, 'late onend must NOT advance after stop');
-
-    /* repeated stop is idempotent */
+    assert.strictEqual(calls.speak.length, afterStop,
+                       'late onend must NOT advance after stop');
     sandbox.__tfStopAll();
     assert.strictEqual(calls.speak.length, afterStop, 'stop must be idempotent');
 
-    /* restart works and starts from the beginning */
+    /* restart from the beginning */
     sandbox.__tfStart('zh');
-    assert.strictEqual(calls.speak.length, afterStop + 1, 'restart emits exactly one utterance');
+    assert.strictEqual(calls.speak.length, afterStop + WINDOW,
+                       'restart re-queues a full window');
     assert.strictEqual(calls.speak[afterStop].text, calls.speak[0].text,
                        'restart goes back to the first sentence');
 
-    /* speed change re-speaks current sentence at the new rate */
+    /* speed change rebuilds the window at the new rate */
     const beforeRate = calls.speak.length;
     speedSel.value = '2';
     speedSel._ev.change();
-    assert.strictEqual(calls.speak.length, beforeRate + 1, 'speed change re-speaks once');
+    assert.strictEqual(calls.speak.length, beforeRate + WINDOW,
+                       'speed change rebuilds the whole window');
     assert.strictEqual(calls.speak[beforeRate].rate, 1.25, 'rate index 2 -> 1.25x');
+    assert.strictEqual(calls.speak[beforeRate].text, calls.speak[beforeRate - WINDOW].text,
+                       'speed change re-reads the current sentence');
 
-    /* english session is separate */
+    /* english session is separate (only 1 chunk -> a window of 1) */
     sandbox.__tfStart('en');
     const enCall = calls.speak[calls.speak.length - 1];
     assert.strictEqual(enCall.lang, 'en-US', 'en session uses en-US');
     assert.ok(/English|paragraph/.test(enCall.text), 'en session reads en text');
 
-    console.log('PASS: 9 assertions | speaks=' + calls.speak.length +
-                ' cancels=' + calls.cancels + ' states=' + calls.states.length);
+    /* Clear the watchdog so the Node process exits immediately. */
+    sandbox.__tfStopAll();
+
+    console.log('PASS: reader state machine (window=' + WINDOW + ') | speaks=' +
+                calls.speak.length + ' cancels=' + calls.cancels +
+                ' states=' + calls.states.length);
   } catch (e) {
     console.error('FAIL:', e.message);
     process.exit(1);

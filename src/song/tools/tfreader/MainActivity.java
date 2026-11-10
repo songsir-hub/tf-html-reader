@@ -228,7 +228,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     @Override
     public void onState(String text) {
-        ttsState = text == null ? "" : text;
+        String t = text == null ? "" : text;
+        if (t.equals(ttsState)) return;   // no TextView relayout when unchanged
+        ttsState = t;
         updateStatus();
     }
 

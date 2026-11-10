@@ -37,6 +37,11 @@ public class TtsBridge {
     private final Set<String> live = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
     private volatile String voiceOverride = null;
+    /* Reconfiguring the engine (especially setLanguage) on EVERY sentence is a
+       common source of audible gaps: some engines reload voice data there.
+       Cache the effective configuration and reconfigure only when it changes. */
+    private volatile String appliedCfg = null;
+    private volatile float appliedRate = -1f;
 
     public TtsBridge(Activity act, WebView web, StateListener listener) {
         this.act = act;
@@ -59,7 +64,9 @@ public class TtsBridge {
                 }
             });
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                public void onStart(String id) { event(id, "start", ""); }
+                /* The JS state machine does not need onStart. Dropping it removes
+                   one UI-thread post + evaluateJavascript per sentence. */
+                public void onStart(String id) { }
                 public void onDone(String id) { complete(id, "end", ""); }
                 public void onError(String id) { complete(id, "error", "synthesis-failed"); }
                 public void onError(String id, int code) { complete(id, "error", "synthesis-failed"); }
@@ -120,34 +127,45 @@ public class TtsBridge {
 
     private void doSpeak(String id, String text, String lang, float rate) {
         try {
-            boolean applied = false;
             String override = voiceOverride;
-            if (override != null && ready) {
-                try {
-                    Set<Voice> vs = tts.getVoices();
-                    if (vs != null) {
-                        for (Voice v : vs) {
-                            if (override.equals(v.getName())) {
-                                tts.setVoice(v);
-                                applied = true;
-                                break;
+            String langKey = (lang != null && lang.toLowerCase(Locale.US).startsWith("en"))
+                    ? "en" : "zh";
+            String cfgKey = (override == null) ? ("L:" + langKey) : ("V:" + override);
+
+            /* setLanguage()/setVoice() can reload voice data synchronously on some
+               engines. Re-running them for every sentence inserts an audible gap
+               between sentences. Only reconfigure when the key actually changes
+               (new session, new voice, or a language switch). */
+            if (!cfgKey.equals(appliedCfg)) {
+                boolean voiceSet = false;
+                if (override != null && ready) {
+                    try {
+                        Set<Voice> vs = tts.getVoices();
+                        if (vs != null) {
+                            for (Voice v : vs) {
+                                if (override.equals(v.getName())) {
+                                    tts.setVoice(v);
+                                    voiceSet = true;
+                                    break;
+                                }
                             }
                         }
+                    } catch (Throwable ignored) {
                     }
-                } catch (Throwable ignored) {
                 }
-            }
-            if (!applied) {
-                if (lang != null && lang.toLowerCase(Locale.US).startsWith("en")) {
-                    tts.setLanguage(Locale.US);
-                } else {
-                    tts.setLanguage(Locale.CHINA);
+                if (!voiceSet) {
+                    tts.setLanguage("en".equals(langKey) ? Locale.US : Locale.CHINA);
                 }
+                appliedCfg = cfgKey;
             }
+
             float r = rate;
             if (r < 0.5f) r = 0.5f;
             if (r > 2.0f) r = 2.0f;
-            tts.setSpeechRate(r);
+            if (r != appliedRate) {
+                tts.setSpeechRate(r);
+                appliedRate = r;
+            }
             synchronized (live) { live.add(id); }
             Bundle b = new Bundle();
             int res = tts.speak(text, TextToSpeech.QUEUE_ADD, b, id);
@@ -175,6 +193,9 @@ public class TtsBridge {
             live.clear();
         }
         synchronized (waiting) { waiting.clear(); }
+        /* Reconfigure once at the start of the next session, never per sentence. */
+        appliedCfg = null;
+        appliedRate = -1f;
         try { if (tts != null) tts.stop(); } catch (Exception ignored) {}
     }
 
