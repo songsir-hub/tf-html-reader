@@ -92,17 +92,26 @@ echo "== [5/6] zipalign =="
 "$ZIPALIGN" -p -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 
 echo "== [6/6] sign + verify =="
-keytool -genkeypair -v \
-  -keystore "$BUILD/debug.keystore" \
-  -storepass android -alias androiddebugkey -keypass android \
-  -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=TFCard HTML Reader, O=Personal, C=CN" >/dev/null 2>&1
+KS="$BUILD/signing.keystore"
+if [ -n "${TF_READER_KEYSTORE_B64:-}" ]; then
+  printf '%s' "$TF_READER_KEYSTORE_B64" | base64 -d > "$KS"
+  echo "signing key: FIXED (TF_READER_KEYSTORE_B64)"
+else
+  echo "signing key: EPHEMERAL - set TF_READER_KEYSTORE_B64 for upgrade-safe builds"
+  keytool -genkeypair -v \
+    -keystore "$KS" \
+    -storepass android -alias androiddebugkey -keypass android \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=TFCard HTML Reader, O=Personal, C=CN" >/dev/null 2>&1
+fi
 
 "$APKSIGNER" sign \
-  --ks "$BUILD/debug.keystore" \
+  --ks "$KS" \
   --ks-pass pass:android --key-pass pass:android \
   --out "$OUT/tf-html-reader.apk" "$BUILD/aligned.apk"
 "$APKSIGNER" verify --verbose "$OUT/tf-html-reader.apk"
+echo "-- signing certificate --"
+"$APKSIGNER" verify --print-certs "$OUT/tf-html-reader.apk" | grep -E 'Signer|SHA-256|DN' || true
 
 echo "== DONE =="
 ls -lh "$OUT/tf-html-reader.apk"

@@ -11,6 +11,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Fixed signing key (base64 of the JDK keystore). When empty, build.sh
+      # generates a one-off key and uploads it as a bootstrap artifact.
+      TF_READER_KEYSTORE_B64: ${{ secrets.TF_READER_KEYSTORE_B64 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,6 +34,15 @@ jobs:
 
       - name: Build unsigned -> signed APK
         run: bash build.sh
+
+      - name: Save one-time signing key (bootstrap only)
+        if: ${{ env.TF_READER_KEYSTORE_B64 == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tf-reader-signing-key-bootstrap
+          path: build/signing.keystore
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Assert artifact exists and is a real APK
         run: |
