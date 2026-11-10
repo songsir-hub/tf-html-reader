@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +23,6 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,9 +30,8 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.List;
-import java.util.Locale;
 
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private static final int REQ_TREE = 1001;
     private static final String PREF = "tf_reader";
@@ -47,6 +46,9 @@ public class MainActivity extends Activity {
     private String baseUrl;
     private int textZoom = 100;
     private boolean night = false;
+    private String indexedInfo = "未选择目录";
+    private String ttsState = "";
+    private long lastBackAt = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,7 +68,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        tts = new TtsBridge(this, web);
+        tts = new TtsBridge(this, web, this);
         web.addJavascriptInterface(tts, "AndroidTts");
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
@@ -102,10 +104,10 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(0xFFF7F4EE);
 
         status = new TextView(this);
-        status.setText("TF 卡阅读器 · 未选择目录");
         status.setTextSize(13);
         status.setTextColor(0xFF555555);
         status.setPadding(14, 10, 14, 8);
+        updateStatus();
         root.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -123,17 +125,14 @@ public class MainActivity extends Activity {
         addButton(bar, "目录", new View.OnClickListener() {
             public void onClick(View v) { showChapterList(); }
         });
-        addButton(bar, "朗读本页", new View.OnClickListener() {
-            public void onClick(View v) {
-                web.evaluateJavascript(
-                        "window.__nativeReadPage&&window.__nativeReadPage(document.body.innerText)", null);
-            }
+        addButton(bar, "朗读", new View.OnClickListener() {
+            public void onClick(View v) { safeJs("window.__tfStart&&window.__tfStart('zh')"); }
+        });
+        addButton(bar, "EN", new View.OnClickListener() {
+            public void onClick(View v) { safeJs("window.__tfStart&&window.__tfStart('en')"); }
         });
         addButton(bar, "停止", new View.OnClickListener() {
-            public void onClick(View v) {
-                if (tts != null) tts.stopAll();
-                web.evaluateJavascript("window.__nativeReadStop&&window.__nativeReadStop()", null);
-            }
+            public void onClick(View v) { stopReading(); }
         });
         addButton(bar, "A+", new View.OnClickListener() {
             public void onClick(View v) { changeZoom(15); }
@@ -145,9 +144,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { toggleNight(); }
         });
         addButton(bar, "返回", new View.OnClickListener() {
-            public void onClick(View v) {
-                if (web.canGoBack()) web.goBack();
-            }
+            public void onClick(View v) { goBackOrHome(); }
         });
 
         web = new WebView(this);
@@ -180,6 +177,11 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return handleUrl(Uri.parse(url));
             }
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                /* Leaving a page must never leave audio playing behind. */
+                if (tts != null) tts.stopAll();
+            }
         });
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -210,6 +212,30 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(4, 2, 4, 6);
         bar.addView(b, lp);
+    }
+
+    private void safeJs(String js) {
+        try { web.evaluateJavascript(js, null); } catch (Exception ignored) {}
+    }
+
+    /** Idempotent: Java engine + injected JS state machine + visible status line. */
+    private void stopReading() {
+        if (tts != null) tts.stopAll();
+        safeJs("window.__tfStopAll&&window.__tfStopAll()");
+        ttsState = "朗读已停止";
+        updateStatus();
+    }
+
+    @Override
+    public void onState(String text) {
+        ttsState = text == null ? "" : text;
+        updateStatus();
+    }
+
+    private void updateStatus() {
+        if (status == null) return;
+        status.setText("HTML阅读器 · " + indexedInfo +
+                (ttsState.length() > 0 ? " · " + ttsState : ""));
     }
 
     private void changeZoom(int delta) {
@@ -281,17 +307,18 @@ public class MainActivity extends Activity {
     }
 
     private void loadTree(final Uri tree, final boolean reload) {
-        status.setText("正在扫描 TF 卡目录…");
+        indexedInfo = "正在扫描目录…";
+        updateStatus();
         new Thread(new Runnable() {
             public void run() {
                 index.rebuild(tree);
                 final int n = index.size();
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        status.setText("TF 卡阅读器 · 已索引 " + n + " 个文件");
-                        if (n == 0) {
-                            toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
-                        }
+                        indexedInfo = "已索引 " + n + " 个文件";
+                        updateStatus();
+                        if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
+                        stopReading();
                         if (reload || web.getUrl() == null) web.loadUrl(baseUrl);
                         else web.reload();
                     }
@@ -308,6 +335,7 @@ public class MainActivity extends Activity {
                 .setTitle("选择页面（共 " + files.size() + " 个）")
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
+                        stopReading();
                         web.loadUrl(baseUrl + SafIndex.encodePath(files.get(which)));
                     }
                 })
@@ -315,13 +343,21 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Back always stops reading first, then navigates with a deterministic fallback. */
+    private void goBackOrHome() {
+        stopReading();
+        if (web.canGoBack()) { web.goBack(); return; }
+        String cur = web.getUrl();
+        if (cur != null && !cur.equals(baseUrl)) { web.loadUrl(baseUrl); return; }
+        long now = System.currentTimeMillis();
+        if (now - lastBackAt < 2000) finish();
+        else { lastBackAt = now; toast("再按一次返回退出"); }
+    }
+
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     @Override
-    public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
-    }
+    public void onBackPressed() { goBackOrHome(); }
 
     @Override
     protected void onDestroy() {

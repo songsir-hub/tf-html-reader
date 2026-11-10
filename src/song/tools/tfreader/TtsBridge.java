@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -17,22 +19,29 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * JavascriptInterface exposed as window.AndroidTts, plus the native TextToSpeech engine.
- * WebView has no working speechSynthesis on Android, so this is the only reliable path.
+ * JavascriptInterface exposed as window.AndroidTts, backed by native TextToSpeech.
+ * The JS layer drives ONE utterance at a time; this class never owns a queue.
  */
 public class TtsBridge {
 
+    public interface StateListener {
+        void onState(String text);
+    }
+
     private final Activity act;
     private final WebView web;
+    private final StateListener listener;
     private TextToSpeech tts;
     private volatile boolean ready = false;
     private final List<String[]> waiting = new ArrayList<String[]>();
     private final Set<String> live = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
+    private volatile String voiceOverride = null;
 
-    public TtsBridge(Activity act, WebView web) {
+    public TtsBridge(Activity act, WebView web, StateListener listener) {
         this.act = act;
         this.web = web;
+        this.listener = listener;
         try {
             tts = new TextToSpeech(act.getApplicationContext(), new TextToSpeech.OnInitListener() {
                 public void onInit(int status) {
@@ -72,12 +81,68 @@ public class TtsBridge {
         doSpeak(id, text, lang, (float) rate);
     }
 
+    /** Real system voices, grouped by language in the injected reading bar. */
+    @JavascriptInterface
+    public String getVoices() {
+        JSONArray arr = new JSONArray();
+        try {
+            if (ready && tts != null) {
+                Set<Voice> vs = tts.getVoices();
+                if (vs != null) {
+                    for (Voice v : vs) {
+                        JSONObject o = new JSONObject();
+                        o.put("name", v.getName());
+                        o.put("lang", v.getLocale() == null ? "" : v.getLocale().toString());
+                        o.put("voiceURI", v.getName());
+                        o.put("localService", true);
+                        arr.put(o);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return arr.toString();
+    }
+
+    @JavascriptInterface
+    public void setVoice(String name) {
+        voiceOverride = (name == null || name.length() == 0) ? null : name;
+    }
+
+    /** Lets the injected bar mirror its state into the native status line. */
+    @JavascriptInterface
+    public void onState(final String text) {
+        if (listener == null) return;
+        act.runOnUiThread(new Runnable() {
+            public void run() { listener.onState(text); }
+        });
+    }
+
     private void doSpeak(String id, String text, String lang, float rate) {
         try {
-            if (lang != null && lang.toLowerCase(Locale.US).startsWith("en")) {
-                tts.setLanguage(Locale.US);
-            } else {
-                tts.setLanguage(Locale.CHINA);
+            boolean applied = false;
+            String override = voiceOverride;
+            if (override != null && ready) {
+                try {
+                    Set<Voice> vs = tts.getVoices();
+                    if (vs != null) {
+                        for (Voice v : vs) {
+                            if (override.equals(v.getName())) {
+                                tts.setVoice(v);
+                                applied = true;
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!applied) {
+                if (lang != null && lang.toLowerCase(Locale.US).startsWith("en")) {
+                    tts.setLanguage(Locale.US);
+                } else {
+                    tts.setLanguage(Locale.CHINA);
+                }
             }
             float r = rate;
             if (r < 0.5f) r = 0.5f;

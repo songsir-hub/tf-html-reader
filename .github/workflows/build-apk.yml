@@ -32,6 +32,9 @@ jobs:
           ls -d /usr/local/lib/android/sdk/build-tools/*/ 2>/dev/null || true
           ls -d /usr/local/lib/android/sdk/platforms/android-*/ 2>/dev/null || true
 
+      - name: Reader state machine smoke test
+        run: node tests/tts_state_smoke.js
+
       - name: Build unsigned -> signed APK
         run: bash build.sh
 

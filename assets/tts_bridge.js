@@ -1,33 +1,30 @@
-/* Injected into every HTML page by the local server.
-   Provides a Web Speech API compatible facade over Android's native TextToSpeech,
-   so existing page scripts (e.g. blog-tts.js) work without modification. */
+/* Injected into every HTML page by LocalHttpServer.
+   Two layers:
+   1) A Web Speech API compatible shim over Android's native TextToSpeech, so a
+      page that already ships blog-tts.js keeps working without modification.
+   2) A blog-style reading bar (zh / en sessions, speed, voice, progress).
+
+   Design rule: ONE utterance is ever in flight. Starting, pausing and stopping
+   are idempotent state flips guarded by a generation token, never an attempt
+   to revoke N already-queued utterances. */
 (function () {
   'use strict';
   if (!window.AndroidTts) return;
 
-  var map = {};
-  var seq = 0;
-  var currentId = null;
-  var pausedU = null;
+  /* ===================== 1. Web Speech API shim ===================== */
+  var map = {}, seq = 0, currentId = null, pausedU = null;
 
-  var voices = [
+  var fallbackVoices = [
     { name: 'Android 中文语音', lang: 'zh-CN', voiceURI: 'native:zh-CN', 'default': true, localService: true },
     { name: 'Android English', lang: 'en-US', voiceURI: 'native:en-US', 'default': false, localService: true }
   ];
 
   function Utterance(text) {
     this.text = String(text == null ? '' : text);
-    this.lang = 'zh-CN';
-    this.rate = 1;
-    this.pitch = 1;
-    this.volume = 1;
+    this.lang = 'zh-CN'; this.rate = 1; this.pitch = 1; this.volume = 1;
     this.voice = null;
-    this.onstart = null;
-    this.onend = null;
-    this.onerror = null;
-    this.onboundary = null;
-    this.onpause = null;
-    this.onresume = null;
+    this.onstart = null; this.onend = null; this.onerror = null;
+    this.onboundary = null; this.onpause = null; this.onresume = null;
     this._id = 'u' + (++seq);
     this._started = false;
   }
@@ -43,18 +40,21 @@
     var fn = u[name];
     if (typeof fn === 'function') { try { fn(arg); } catch (e) {} }
   }
+  function nativeVoices() {
+    try {
+      var arr = JSON.parse(window.AndroidTts.getVoices() || '[]');
+      if (arr && arr.length) return arr;
+    } catch (e) {}
+    return fallbackVoices;
+  }
 
   var synth = {
-    speaking: false,
-    pending: false,
-    paused: false,
-    onvoiceschanged: null,
-    getVoices: function () { return voices.slice(); },
+    speaking: false, pending: false, paused: false, onvoiceschanged: null,
+    getVoices: function () { return nativeVoices().slice(); },
     speak: function (u) {
       if (!(u instanceof Utterance)) return;
       map[u._id] = u;
-      synth.speaking = true;
-      synth.pending = false;
+      synth.speaking = true; synth.pending = false;
       fireStart(u);
       try { window.AndroidTts.speak(u._id, u.text, u.lang || 'zh-CN', u.rate || 1); }
       catch (e) { fire(u, 'onerror', { error: 'synthesis-failed' }); }
@@ -66,12 +66,8 @@
           fire(map[k], 'onerror', { error: 'interrupted' });
         }
       }
-      map = {};
-      currentId = null;
-      pausedU = null;
-      synth.speaking = false;
-      synth.pending = false;
-      synth.paused = false;
+      map = {}; currentId = null; pausedU = null;
+      synth.speaking = false; synth.pending = false; synth.paused = false;
     },
     pause: function () {
       synth.paused = true;
@@ -82,16 +78,13 @@
       synth.paused = false;
       try { window.AndroidTts.resume(); } catch (e) {}
       if (pausedU) {
-        var src = pausedU;
-        delete map[src._id];
+        var src = pausedU; delete map[src._id];
         var u = new Utterance(src.text);
         u.lang = src.lang; u.rate = src.rate; u.pitch = src.pitch;
-        synth.speak(u);
-        pausedU = null;
+        synth.speak(u); pausedU = null;
       }
     }
   };
-
   try {
     Object.defineProperty(window, 'speechSynthesis', {
       configurable: true, writable: true, value: synth
@@ -105,40 +98,382 @@
     delete map[id];
     if (currentId === id) currentId = null;
     synth.speaking = false;
-    for (var k in map) { if (Object.prototype.hasOwnProperty.call(map, k)) { synth.speaking = true; break; } }
+    for (var k in map) {
+      if (Object.prototype.hasOwnProperty.call(map, k)) { synth.speaking = true; break; }
+    }
     if (type === 'end') fire(u, 'onend', {});
     else fire(u, 'onerror', { error: err || 'synthesis-failed' });
+    route(id, type);
   };
 
-  /* App-level "read this page" button: chunk body text into short utterances. */
-  window.__nativeReadPage = function (text) {
-    var s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
-    if (!s) return;
-    var rough = s.match(/[^。！？；，、,.!?;]+[。！？；，、,.!?;]?/g) || [s];
-    var chunks = [], buf = '';
+  /* ===================== 2. text collection (same rules as blog-tts.js) ==== */
+  var MAXLEN = 80;
+  var RATES = [0.8, 1.0, 1.25, 1.5, 1.75];
+  var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×'];
+  var LABEL = {
+    zh: { play: '读中文', pause: '暂停', resume: '续读', restart: '重读', stop: '停止', done: '已读完' },
+    en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' }
+  };
+
+  function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  function detectLang(text) {
+    var cjk = 0, latin = 0, i, ch;
+    for (i = 0; i < text.length; i++) {
+      ch = text.charAt(i);
+      if (ch >= '\u4e00' && ch <= '\u9fff') cjk++;
+      else if (ch >= '\u3400' && ch <= '\u4dbf') cjk++;
+      else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) latin++;
+    }
+    if (cjk + latin < 4) return 'zh';
+    return cjk > latin ? 'zh' : 'en';
+  }
+  function hardSplit(s) {
+    var out = [], buf = '';
+    for (var i = 0; i < s.length; i++) {
+      buf += s.charAt(i);
+      if ('\u3001\uFF0C\u002C\u3002\uFF1F\uFF01\u3003\uFF1B\u003B'.indexOf(s.charAt(i)) >= 0 && buf.length > 40) {
+        out.push(buf); buf = '';
+      } else if (buf.length >= MAXLEN) { out.push(buf); buf = ''; }
+    }
+    if (buf) out.push(buf);
+    return out;
+  }
+  function splitText(t) {
+    var rough = t.match(/[^。\uff01\uff00\uff1f\uff1b\u003b\uff0c\u002c]+[。\uff01\uff00\uff1f\uff1b\u003b\uff0c\u002c]?/g) || [t];
+    var out = [];
     for (var i = 0; i < rough.length; i++) {
-      buf += rough[i];
-      if (buf.length >= 70) { chunks.push(buf); buf = ''; }
+      var s = rough[i].trim();
+      if (!s) continue;
+      if (s.length <= MAXLEN) out.push(s);
+      else out = out.concat(hardSplit(s));
     }
-    if (buf) chunks.push(buf);
-    try { window.AndroidTts.cancel(); } catch (e) {}
-    map = {}; currentId = null; pausedU = null;
-    synth.paused = false;
-    var cjk = 0, latin = 0;
-    for (var j = 0; j < s.length && j < 400; j++) {
-      var c = s.charAt(j);
-      if (c >= '\u4e00' && c <= '\u9fff') cjk++;
-      else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) latin++;
+    return out;
+  }
+  /* Carried over from blog-tts.js v6: fixes "first paragraph read twice" caused
+     by the same DOM node being collected twice or the opening block repeating. */
+  function dedupeChunks(arr) {
+    var out = [], i;
+    for (i = 0; i < arr.length; i++) {
+      if (out.length && arr[i].text === out[out.length - 1].text &&
+          arr[i].el === out[out.length - 1].el) continue;
+      out.push(arr[i]);
     }
-    var lang = cjk > latin ? 'zh-CN' : 'en-US';
-    for (var m = 0; m < chunks.length; m++) {
-      var u = new Utterance(chunks[m]);
-      u.lang = lang;
-      synth.speak(u);
+    var n = out.length;
+    for (var L = 1; L <= Math.floor(n / 2); L++) {
+      var ok = true;
+      for (var k = 0; k < L; k++) {
+        if (out[k].text !== out[L + k].text) { ok = false; break; }
+      }
+      if (ok) { out = out.slice(0, L).concat(out.slice(2 * L)); break; }
     }
-  };
-  window.__nativeReadStop = function () { synth.cancel(); };
+    return out;
+  }
 
+  function collect(root) {
+    var zh = [], en = [];
+    var SEL = 'p, h1, h2, h3, h4, h5, li, blockquote';
+    var SKIP = 'pre, code, figure, script, style, nav, footer, header, .tts-bar, .tts-voice-row, #__tf_tts_bar';
+    var nodes = root.querySelectorAll(SEL);
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.querySelector && el.querySelector(SKIP)) continue;
+      var t = textOf(el);
+      if (t.length < 2) continue;
+      var chunks = splitText(t);
+      var target = detectLang(t) === 'en' ? en : zh;
+      for (var j = 0; j < chunks.length; j++) target.push({ text: chunks[j], el: el });
+    }
+    if (!zh.length && !en.length) {
+      /* Arbitrary HTML ebook: no semantic paragraph tags. Fall back to plain text. */
+      var txt = (root.innerText || root.textContent || '').replace(/\s+/g, ' ').trim();
+      var parts = splitText(txt);
+      for (var m = 0; m < parts.length; m++) {
+        var t2 = detectLang(parts[m]) === 'en' ? en : zh;
+        t2.push({ text: parts[m], el: null });
+      }
+    }
+    return { zh: dedupeChunks(zh), en: dedupeChunks(en) };
+  }
+
+  /* ===================== 3. reader state machine ===================== */
+  function newSession(lang) {
+    return { lang: lang, chunks: [], idx: 0, playing: false,
+             gen: 0, currentId: null, timer: null, lastEl: null };
+  }
+  var S = { zh: newSession('zh'), en: newSession('en') };
+  var rateIdx = 1, voiceName = '', barReady = false;
+
+  function clearStuck(s) {
+    if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+  }
+  function killEngine() {
+    var keys = ['zh', 'en'];
+    for (var i = 0; i < keys.length; i++) {
+      var s = S[keys[i]];
+      s.playing = false; s.gen++; s.currentId = null; clearStuck(s);
+    }
+    try { window.AndroidTts.cancel(); } catch (e) {}
+    try { synth.cancel(); } catch (e) {}
+  }
+  function stopAll() {
+    killEngine();
+    S.zh.idx = 0; S.en.idx = 0;
+    clearMark(S.zh); clearMark(S.en);
+    render(); notifyState();
+  }
+  function pauseSession() { killEngine(); render(); notifyState(); }
+  function begin(lang, fromStart) {
+    killEngine();
+    var s = S[lang];
+    if (!s.chunks.length) return;
+    if (fromStart || s.idx >= s.chunks.length) s.idx = 0;
+    s.playing = true; s.gen++;
+    speakCurrent(s);
+    render(); notifyState();
+  }
+  function clearMark(s) {
+    if (s.lastEl && s.lastEl.className) {
+      s.lastEl.className = String(s.lastEl.className).replace(/\s*__tf_active/g, '');
+    }
+    s.lastEl = null;
+  }
+  function markNow(s, el) {
+    clearMark(s);
+    s.lastEl = el;
+    if (el && el.className) el.className = String(el.className) + ' __tf_active';
+  }
+  function finish(s) {
+    s.playing = false; s.currentId = null; clearStuck(s); clearMark(s);
+    render(); notifyState();
+  }
+  function speakCurrent(s) {
+    if (!s.playing) return;
+    clearStuck(s);
+    if (s.idx >= s.chunks.length) { finish(s); return; }
+    var c = s.chunks[s.idx];
+    var u = new Utterance(c.text);
+    u.lang = s.lang === 'zh' ? 'zh-CN' : 'en-US';
+    u.rate = RATES[rateIdx];
+    s.currentId = u._id;
+    var gen = s.gen, id = u._id;
+    synth.speak(u);
+    /* Watchdog scales with sentence length: 80 CJK chars at 0.8x can exceed 20s. */
+    var ms = Math.max(20000, c.text.length * 400);
+    s.timer = setTimeout(function () {
+      if (!s.playing || s.gen !== gen || s.currentId !== id) return;
+      s.currentId = null;
+      try { window.AndroidTts.cancel(); } catch (e) {}
+      try { synth.cancel(); } catch (e) {}
+      s.idx++;
+      speakCurrent(s);
+    }, ms);
+    markNow(s, c.el);
+    render(); notifyState();
+  }
+  /* Late callbacks from a cancelled utterance must never advance the queue. */
+  function route(id) {
+    var keys = ['zh', 'en'];
+    for (var i = 0; i < keys.length; i++) {
+      var s = S[keys[i]];
+      if (s.playing && s.currentId === id) {
+        clearStuck(s);
+        s.currentId = null;
+        s.idx++;
+        speakCurrent(s);
+        return;
+      }
+    }
+  }
+  function onPlayClick(lang) {
+    var s = S[lang];
+    if (!s.chunks.length) return;
+    if (s.playing) pauseSession();
+    else begin(lang, s.idx === 0 || s.idx >= s.chunks.length);
+  }
+  function setRate(idx) { rateIdx = idx; replayCurrent(); }
+  function setVoice(name) {
+    voiceName = name;
+    try { window.AndroidTts.setVoice(name); } catch (e) {}
+    replayCurrent();
+  }
+  function replayCurrent() {
+    var keys = ['zh', 'en'], active = null, i;
+    for (i = 0; i < keys.length; i++) if (S[keys[i]].playing) active = S[keys[i]];
+    if (!active) { render(); return; }
+    killEngine();
+    active.playing = true; active.gen++;
+    speakCurrent(active);
+    render(); notifyState();
+  }
+  function notifyState() {
+    if (!window.AndroidTts || !window.AndroidTts.onState) return;
+    var s = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
+    var txt = s ? ('朗读中 · ' + (s.lang === 'zh' ? '中文' : 'English') +
+                   ' ' + (s.idx + 1) + '/' + s.chunks.length + ' · ' + RATE_LABELS[rateIdx])
+                 : '朗读已停止';
+    try { window.AndroidTts.onState(txt); } catch (e) {}
+  }
+
+  /* ===================== 4. blog-style reading bar ===================== */
+  var CSS =
+    '#__tf_tts_bar{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
+    'background:#f7f4ee;border-top:1px solid #d9d0bd;box-shadow:0 -2px 12px rgba(30,40,55,.14);' +
+    'font:14px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
+    'color:#2b3440;padding:8px 10px 10px;max-height:38vh;overflow:auto}' +
+    '#__tf_tts_bar *{box-sizing:border-box}' +
+    '.__tf_ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}' +
+    '.__tf_ctl label{font-size:12px;color:#6b6152;white-space:nowrap}' +
+    '.__tf_ctl select{font-size:13px;padding:3px 6px;border:1px solid #c9bfa8;' +
+      'border-radius:4px;background:#fff;color:#2b3440;max-width:44vw}' +
+    '.__tf_sess{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}' +
+    '.__tf_play,.__tf_stop{font:13px/1.2 inherit;padding:6px 12px;border-radius:5px;' +
+      'cursor:pointer;border:1px solid #b9a98c;background:#fff;color:#2b3440}' +
+    '.__tf_play{background:#2f4a63;border-color:#2f4a63;color:#fff;min-width:104px}' +
+    '.__tf_stop{background:#f3ece0}' +
+    '.__tf_prog{flex:1;min-width:56px;height:6px;background:#e5ddcb;border-radius:3px;overflow:hidden}' +
+    '.__tf_prog i{display:block;height:100%;width:0;background:#8b6f47;transition:width .2s}' +
+    '.__tf_now{font-size:12px;color:#7a715f;flex:1 1 100%;white-space:nowrap;' +
+      'overflow:hidden;text-overflow:ellipsis}' +
+    '.__tf_active{background:#fdf3d8!important;box-shadow:inset 3px 0 0 #b4402f}' +
+    'body{padding-bottom:108px!important}';
+
+  /* Only a bar that actually rendered counts. A page may reference blog-tts.js
+     that 404s on the TF card; in that case we must still provide our own bar. */
+  function pageHasOwnTts() {
+    return document.querySelector('.tts-bar, .tts-btn-group, #__tf_tts_bar') !== null;
+  }
+  function optItems(names) {
+    var s = '';
+    for (var i = 0; i < names.length; i++) {
+      var v = String(names[i]).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      s += '<option value="' + v + '">' + v + '</option>';
+    }
+    return s;
+  }
+  function escapeText(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function buildBar() {
+    if (pageHasOwnTts()) return false;
+    if (document.body && document.body.getAttribute('data-tf-dir') === '1') return false;
+    var head = document.head || document.documentElement;
+    var style = document.createElement('style');
+    style.id = '__tf_tts_style';
+    style.textContent = CSS;
+    head.appendChild(style);
+
+    var bar = document.createElement('div');
+    bar.id = '__tf_tts_bar';
+    var html = '<div class="__tf_ctl">' +
+      '<label for="__tf_speed">语速 / Speed</label><select id="__tf_speed">';
+    for (var i = 0; i < RATES.length; i++) {
+      html += '<option value="' + i + '"' + (i === rateIdx ? ' selected' : '') + '>' + RATE_LABELS[i] + '</option>';
+    }
+    html += '</select><label for="__tf_voice">音色 / Voice</label><select id="__tf_voice">' +
+            '<option value="">自动 / Auto</option></select></div>';
+
+    var keys = ['zh', 'en'];
+    for (var k = 0; k < keys.length; k++) {
+      var lang = keys[k];
+      if (!S[lang].chunks.length) continue;
+      html += '<div class="__tf_sess" data-lang="' + lang + '">' +
+        '<button type="button" class="__tf_play">' + LABEL[lang].play + '</button>' +
+        '<span class="__tf_prog"><i></i></span>' +
+        '<button type="button" class="__tf_stop">' + LABEL[lang].stop + '</button>' +
+        '<span class="__tf_now"></span></div>';
+    }
+    bar.innerHTML = html;
+    document.body.appendChild(bar);
+
+    var speedSel = bar.querySelector('#__tf_speed');
+    speedSel.addEventListener('change', function () {
+      setRate(parseInt(speedSel.value, 10));
+    });
+
+    var voiceSel = bar.querySelector('#__tf_voice');
+    var vs = nativeVoices(), zh = [], en = [], opt = '';
+    for (var v = 0; v < vs.length; v++) {
+      var name = vs[v].name || '', vl = vs[v].lang || '';
+      if (/^zh/i.test(vl)) zh.push(name);
+      else if (/^en/i.test(vl)) en.push(name);
+    }
+    if (zh.length) opt += '<optgroup label="中文 zh">' + optItems(zh) + '</optgroup>';
+    if (en.length) opt += '<optgroup label="English en">' + optItems(en) + '</optgroup>';
+    voiceSel.innerHTML = '<option value="">自动 / Auto</option>' + opt;
+    voiceSel.addEventListener('change', function () { setVoice(voiceSel.value); });
+
+    var sessEls = bar.querySelectorAll('.__tf_sess');
+    for (var n = 0; n < sessEls.length; n++) {
+      (function (host) {
+        var lang = host.getAttribute('data-lang');
+        host.querySelector('.__tf_play').addEventListener('click', function () { onPlayClick(lang); });
+        host.querySelector('.__tf_stop').addEventListener('click', function () { stopAll(); });
+      })(sessEls[n]);
+    }
+    return true;
+  }
+  function render() {
+    if (!barReady) return;
+    var bar = document.getElementById('__tf_tts_bar');
+    if (!bar) return;
+    var hosts = bar.querySelectorAll('.__tf_sess');
+    for (var i = 0; i < hosts.length; i++) {
+      var host = hosts[i], lang = host.getAttribute('data-lang'), s = S[lang], l = LABEL[lang];
+      var btn = host.querySelector('.__tf_play');
+      if (s.playing) btn.innerHTML = '&#10073;&#10073; ' + l.pause;
+      else if (s.idx >= s.chunks.length && s.idx > 0) btn.innerHTML = '&#9654; ' + l.restart;
+      else if (s.idx > 0) btn.innerHTML = '&#9654; ' + l.resume;
+      else btn.innerHTML = '&#9654; ' + l.play;
+      var total = s.chunks.length || 1;
+      host.querySelector('.__tf_prog i').style.width =
+        Math.round(100 * Math.min(s.idx, total) / total) + '%';
+      var now = host.querySelector('.__tf_now');
+      if (s.playing && s.idx < s.chunks.length) {
+        var t = s.chunks[s.idx].text;
+        now.innerHTML = escapeText(t.length > 30 ? t.slice(0, 30) + '…' : t);
+      } else {
+        now.innerHTML = s.idx >= s.chunks.length && s.idx > 0 ? l.done : '';
+      }
+    }
+  }
+
+  /* ===================== 5. public hooks for the Java layer ===================== */
+  window.__tfStopAll = function () { stopAll(); };
+  window.__tfStart = function (lang) {
+    var key = lang === 'en' ? 'en' : 'zh';
+    if (barReady) { begin(key, true); return; }
+    /* Page ships its own blog-tts.js bar: drive its buttons instead. */
+    var btns = document.querySelectorAll('.tts-btn');
+    var target = btns[key === 'en' ? 1 : 0] || btns[0];
+    if (target) target.click();
+  };
+  window.__tfToggle = function (lang) { onPlayClick(lang === 'en' ? 'en' : 'zh'); };
+  window.__nativeReadPage = function () { window.__tfStart('zh'); };
+  window.__nativeReadStop = function () { stopAll(); };
+
+  function init() {
+    if (document.body && document.body.getAttribute('data-tf-dir') === '1') return;
+    var root = document.querySelector('.post-content') ||
+               document.querySelector('article') ||
+               document.querySelector('main') || document.body;
+    if (!root || !document.body) return;
+    var collected = collect(root);
+    S.zh.chunks = collected.zh;
+    S.en.chunks = collected.en;
+    if (!S.zh.chunks.length && !S.en.chunks.length) return;
+    barReady = buildBar();
+    if (barReady) render();
+  }
+  /* Give an in-page blog-tts.js time to render its own bar before we decide. */
+  function boot() { if (!pageHasOwnTts()) init(); }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 500); });
+  } else { setTimeout(boot, 500); }
+
+  window.addEventListener('beforeunload', function () {
+    try { window.AndroidTts.cancel(); } catch (e) {}
+  });
   setTimeout(function () {
     if (typeof synth.onvoiceschanged === 'function') {
       try { synth.onvoiceschanged({}); } catch (e) {}

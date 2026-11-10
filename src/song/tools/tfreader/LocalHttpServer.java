@@ -219,7 +219,7 @@ public class LocalHttpServer {
           .append("<title>TF 卡目录</title><style>")
           .append("body{font:16px/1.8 system-ui,sans-serif;padding:18px;background:#faf8f4;color:#222}")
           .append("h1{font-size:20px}li{margin:8px 0}a{color:#1a5c8a;text-decoration:none}")
-          .append("p{color:#666;font-size:14px}</style></head><body>")
+          .append("p{color:#666;font-size:14px}</style></head><body data-tf-dir=\"1\">")
           .append("<h1>TF 卡 / ").append(escapeHtml(dir.length() == 0 ? "/" : dir)).append("</h1>");
         if (all.isEmpty()) {
             sb.append("<p>未找到 HTML 文件。请点顶部「选目录」重新选择 TF 卡文件夹。</p>");

@@ -47,7 +47,7 @@ rm -rf "$BUILD" "$OUT"
 mkdir -p "$BUILD/flat" "$BUILD/classes" "$BUILD/dex" "$OUT"
 
 echo "== [1/6] compile resources =="
-"$AAPT2" compile -o "$BUILD/flat" res/values/strings.xml
+"$AAPT2" compile --dir res -o "$BUILD/flat"
 FLATS=()
 for f in "$BUILD"/flat/*.flat; do FLATS+=(-R "$f"); done
 
