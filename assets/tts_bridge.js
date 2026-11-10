@@ -106,7 +106,7 @@
      can read much longer spans. Every sentence costs one JS->Java->TTS->Java->JS
      round trip (including runOnUiThread + evaluateJavascript); cutting at every
      comma produced audible gaps. Split only at sentence-ending punctuation. */
-  var MAXLEN = 180;
+  var MAXLEN = 300;
   var END_PUNCT = '\u3002\uFF1F\uFF01\uFF1B\u003B\u0021\u003F';
   var SOFT_PUNCT = '\u3001\uFF0C\u002C';
   var RATES = [0.8, 1.0, 1.25, 1.5, 1.75];
@@ -132,8 +132,12 @@
     var out = [], buf = '', i, ch;
     for (i = 0; i < s.length; i++) {
       ch = s.charAt(i); buf += ch;
+      /* Break at a sentence-ending stop first, then at a CLAUSE boundary
+         (comma / 、 / ；) once the buffer is long enough. Cutting at a natural
+         pause reads far more smoothly than the old fixed 180-char mid-word cut,
+         which is what made certain long paragraphs sound like they stalled. */
       if (END_PUNCT.indexOf(ch) >= 0 && buf.length > 24) { out.push(buf); buf = ''; }
-      else if (SOFT_PUNCT.indexOf(ch) >= 0 && buf.length >= 120) { out.push(buf); buf = ''; }
+      else if (SOFT_PUNCT.indexOf(ch) >= 0 && buf.length >= 100) { out.push(buf); buf = ''; }
       else if (buf.length >= MAXLEN) { out.push(buf); buf = ''; }
     }
     if (buf) out.push(buf);
@@ -239,7 +243,8 @@
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
              gen: 0, timer: null, lastEl: null, view: null,
-             queue: [], nextIdx: 0, _isSeq: false, _seqPos: 0 };
+             queue: [], nextIdx: 0, _isSeq: false, _seqPos: 0,
+             lastEls: null, lastMarkIdx: -1 };
   }
   var S = { zh: newSession('zh'), en: newSession('en') };
   var rateIdx = 1, voiceName = '', barReady = false;
@@ -307,22 +312,39 @@
     resetQueue(s);
     fillWindow(s);
     if (!s.queue.length) { finish(s); return; }
-    markNow(s, s.queue[0].el);
+    markNow(s);
     render(); notifyState();
   }
   function clearMark(s) {
-    if (s.lastEl && s.lastEl.className) {
-      s.lastEl.className = String(s.lastEl.className).replace(/\s*__tf_active/g, '');
+    if (s.lastEls) {
+      for (var i = 0; i < s.lastEls.length; i++) {
+        var ex = s.lastEls[i];
+        if (ex && ex.className != null) {
+          ex.className = String(ex.className).replace(/\s*__tf_active/g, '');
+        }
+      }
     }
-    s.lastEl = null;
+    s.lastEls = null; s.lastMarkIdx = -1;
   }
-  function markNow(s, el) {
-    /* Several sentences usually share one paragraph. Rewriting className on
-       every sentence forces a style recalculation + repaint for nothing. */
-    if (s.lastEl === el) return;
+  function markNow(s) {
+    /* Highlight the CURRENT sentence (one or more wrapped <span class="__tf_sent">),
+       not the whole paragraph. Several sentences share a paragraph block, so we
+       track by chunk index and only touch the DOM when it actually changes. */
+    var idx = s.queue.length ? s.queue[0].idx : s.idx;
+    if (s.lastMarkIdx === idx) return;
     clearMark(s);
-    s.lastEl = el;
-    if (el && el.className) el.className = String(el.className) + ' __tf_active';
+    s.lastMarkIdx = idx;
+    var ch = s.chunks[idx];
+    if (!ch) return;
+    var els = (ch.sentEls && ch.sentEls.length) ? ch.sentEls
+            : (ch.el ? [ch.el] : null);
+    s.lastEls = els;
+    if (!els) return;
+    for (var i = 0; i < els.length; i++) {
+      if (els[i] && els[i].className != null) {
+        els[i].className = String(els[i].className) + ' __tf_active';
+      }
+    }
   }
   function finish(s) {
     s.playing = false; s.queue = []; clearStuck(s); clearMark(s);
@@ -338,7 +360,7 @@
       var head = s.queue.shift();
       s.idx = s.queue.length ? s.queue[0].idx : head.idx + 1;
       fillWindow(s);
-      markNow(s, head.el);
+      markNow(s);
       render(); notifyState();
       if (!s.queue.length) {
         /* Current language's window drained: advance the zh->en sequence if in
@@ -386,6 +408,145 @@
     try { window.AndroidTts.onState(txt); } catch (e) {}
   }
 
+  /* ===================== 3b. per-sentence spans + click-to-read ========== */
+  /* Wrap each collected sentence in a clickable <span class="__tf_sent"> so a tap
+     starts reading from that exact sentence. The span carries the final chunk
+     index, so the click handler can jump straight to it. Wrapping is best-effort:
+     any failure on a block is swallowed and that block simply stays un-clickable. */
+  function collapsedRangeToRaw(nodeVal, targetStart, targetEnd) {
+    /* Map a [start,end) range in the *collapsed* (whitespace→single-space) view of
+       nodeVal back to raw offsets within nodeVal. Returns [rawStart, rawEnd]. */
+    var ci = 0, raw = 0, rs = -1, re = -1;
+    while (raw <= nodeVal.length) {
+      if (rs < 0 && ci >= targetStart) rs = raw;
+      if (ci >= targetEnd) { re = raw; break; }
+      if (raw >= nodeVal.length) break;
+      var ch = nodeVal.charAt(raw);
+      if (/\s/.test(ch)) {
+        var j = raw;
+        while (j < nodeVal.length && /\s/.test(nodeVal.charAt(j))) j++;
+        if (ci > 0) ci += 1;
+        raw = j;
+      } else { ci += 1; raw += 1; }
+    }
+    if (rs < 0) rs = 0;
+    if (re < 0) re = nodeVal.length;
+    return [rs, re];
+  }
+  function normToRaw(str, target) {
+    var ci = 0, raw = 0;
+    while (raw < str.length) {
+      if (ci >= target) break;
+      var ch = str.charAt(raw);
+      if (/\s/.test(ch)) {
+        var j = raw;
+        while (j < str.length && /\s/.test(str.charAt(j))) j++;
+        if (ci > 0) ci += 1;
+        raw = j;
+      } else { ci += 1; raw += 1; }
+    }
+    return raw;
+  }
+  function wrapNode(node, arr) {
+    var val = node.nodeValue;
+    if (val == null || val.length === 0) return;
+    var parts = [], cursor = 0, i;
+    for (i = 0; i < arr.length; i++) {
+      var iv = arr[i];
+      if (iv.ls > cursor) parts.push(document.createTextNode(val.slice(cursor, iv.ls)));
+      var span = document.createElement('span');
+      span.className = '__tf_sent';
+      span.setAttribute('data-tf-idx', String(iv.idx));
+      span.textContent = val.slice(iv.ls, iv.le);
+      parts.push(span);
+      if (iv.ch.sentEls) iv.ch.sentEls.push(span);
+      cursor = iv.le;
+    }
+    if (cursor < val.length) parts.push(document.createTextNode(val.slice(cursor)));
+    var parent = node.parentNode;
+    if (!parent) return;
+    for (i = 0; i < parts.length; i++) parent.insertBefore(parts[i], node);
+    parent.removeChild(node);
+  }
+  function wrapBlock(elx, items) {
+    var walker = document.createTreeWalker(elx, NodeFilter.SHOW_TEXT, null, false);
+    var segs = [], rpos = 0, n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue == null || n.nodeValue.length === 0) continue;
+      segs.push({ node: n, rStart: rpos, rEnd: rpos + n.nodeValue.length, raw: n.nodeValue });
+      rpos += n.nodeValue.length;
+    }
+    if (!segs.length) return;
+    var Traw = '', k;
+    for (k = 0; k < segs.length; k++) Traw += segs[k].raw;
+    var Tnorm = Traw.replace(/\s+/g, ' ');
+    var cursor = 0;
+    var byNode = new Map();
+    for (k = 0; k < items.length; k++) {
+      var it = items[k];
+      var norm = it.ch.text.replace(/\s+/g, ' ');
+      var cs = Tnorm.indexOf(norm, cursor);
+      if (cs < 0) cs = cursor;
+      var ce = cs + norm.length;
+      cursor = ce;
+      var gStart = normToRaw(Traw, cs);
+      var gEnd = normToRaw(Traw, ce);
+      for (var m = 0; m < segs.length; m++) {
+        var sg = segs[m];
+        if (sg.rEnd <= gStart || sg.rStart >= gEnd) continue;
+        var ls = Math.max(sg.rStart, gStart) - sg.rStart;
+        var le = Math.min(sg.rEnd, gEnd) - sg.rStart;
+        if (le <= ls) continue;
+        var pair = collapsedRangeToRaw(sg.raw, ls, le);
+        ls = pair[0]; le = pair[1];
+        if (le <= ls) continue;
+        var arr = byNode.get(sg.node);
+        if (!arr) { arr = []; byNode.set(sg.node, arr); }
+        arr.push({ ls: ls, le: le, idx: it.idx, ch: it.ch });
+      }
+    }
+    byNode.forEach(function (arr, node) {
+      arr.sort(function (a, b) { return a.ls - b.ls; });
+      wrapNode(node, arr);
+    });
+  }
+  function applySentenceSpans() {
+    ['zh', 'en'].forEach(function (lang) {
+      var s = S[lang];
+      if (!s.chunks.length) return;
+      var map = new Map();
+      var groups = [];
+      s.chunks.forEach(function (ch, idx) {
+        ch._idx = idx; ch._lang = lang; ch.sentEls = ch.sentEls || [];
+        if (!ch.el) return;
+        var g = map.get(ch.el);
+        if (!g) { g = { el: ch.el, items: [] }; map.set(ch.el, g); groups.push(g); }
+        g.items.push({ ch: ch, idx: idx });
+      });
+      groups.forEach(function (g) {
+        try { wrapBlock(g.el, g.items); } catch (e) {}
+      });
+    });
+  }
+  function onSentenceClick(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    /* Don't hijack taps on links, form controls, or our own bar. */
+    if (t.closest('a, button, select, input, textarea, #__tf_tts_bar')) return;
+    var span = t.closest('.__tf_sent');
+    if (!span) return;
+    var idx = parseInt(span.getAttribute('data-tf-idx'), 10);
+    if (isNaN(idx)) return;
+    var lang = null;
+    if (S.zh.chunks[idx] && S.zh.chunks[idx]._lang === 'zh') lang = 'zh';
+    else if (S.en.chunks[idx] && S.en.chunks[idx]._lang === 'en') lang = 'en';
+    if (!lang) return;
+    var s = S[lang];
+    if (!s.chunks.length || idx < 0 || idx >= s.chunks.length) return;
+    s.idx = idx;
+    begin(lang, false);
+  }
+
   /* ===================== 4. blog-style reading bar ===================== */
   var CSS =
     '#__tf_tts_bar{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
@@ -407,6 +568,7 @@
     '.__tf_now{font-size:12px;color:#7a715f;flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
     '.__tf_active{background:#fdf3d8!important;box-shadow:inset 3px 0 0 #b4402f}' +
+    '.__tf_sent{cursor:pointer}' +
     /* No !important here: pages with their own fixed-height body (NCE-style
        readers) must keep their layout instead of being forced into ours. */
     'body{padding-bottom:96px}';
@@ -581,7 +743,7 @@
     s._isSeq = true; s._seqPos = _seqPos;
     resetQueue(s);
     fillWindow(s);
-    markNow(s, s.queue[0] ? s.queue[0].el : null);
+    markNow(s);
     render(); notifyState();
   }
   /* Advance the zh->en sequence to the next language with text, or stop.
@@ -620,6 +782,13 @@
     S.zh.chunks = collected.zh;
     S.en.chunks = collected.en;
     if (!S.zh.chunks.length && !S.en.chunks.length) return;
+    if (!pageHasOwnTts()) {
+      /* Wrap each sentence in a clickable span so a tap starts reading from it.
+         Skipped when the page ships its own blog-tts.js bar (it manages its own
+         spans and we must not mutate its DOM). */
+      applySentenceSpans();
+      document.addEventListener('click', onSentenceClick);
+    }
     barReady = buildBar();
     if (barReady) render();
   }
