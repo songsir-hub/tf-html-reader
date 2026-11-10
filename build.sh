@@ -15,10 +15,26 @@ if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
 fi
 if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then echo "ERROR: Android SDK not found"; exit 1; fi
 
-BT="$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1)"
-PLAT="$(ls -d "$SDK"/platforms/android-*/ 2>/dev/null | sort -V | tail -1)"
-if [ -z "$BT" ] || [ -z "$PLAT" ]; then echo "ERROR: build-tools / platform missing"; exit 1; fi
+# Prefer a known-stable toolchain instead of whatever bleeding-edge version the
+# runner happens to ship (its 37.x aapt2 treats -R inputs strictly as overlays).
+BT=""
+for v in 35.0.0 34.0.0 35.0.1 36.0.0; do
+  [ -d "$SDK/build-tools/$v" ] && BT="$SDK/build-tools/$v" && break
+done
+if [ -z "$BT" ]; then
+  BT="$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)"
+fi
+PLAT=""
+for v in android-35 android-34 android-36; do
+  [ -d "$SDK/platforms/$v" ] && PLAT="$SDK/platforms/$v" && break
+done
+if [ -z "$PLAT" ]; then
+  PLAT="$(ls -d "$SDK"/platforms/android-*/ 2>/dev/null | sort -V | tail -1 || true)"
+fi
 BT="${BT%/}"; PLAT="${PLAT%/}"
+if [ -z "$BT" ] || [ -z "$PLAT" ] || [ ! -f "$PLAT/android.jar" ]; then
+  echo "ERROR: build-tools / platform missing"; exit 1
+fi
 ANDROID_JAR="$PLAT/android.jar"
 AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
 echo "SDK      = $SDK"
@@ -36,11 +52,14 @@ FLATS=()
 for f in "$BUILD"/flat/*.flat; do FLATS+=(-R "$f"); done
 
 echo "== [2/6] link APK skeleton =="
+# --auto-add-overlay is required when compiled .flat files are passed with -R:
+# otherwise aapt2 complains that string/app_name "does not override an existing resource".
 "$AAPT2" link \
   -o "$BUILD/base.apk" \
   -I "$ANDROID_JAR" \
   --manifest AndroidManifest.xml \
   -A assets \
+  --auto-add-overlay \
   --min-sdk-version 24 --target-sdk-version 29 \
   "${FLATS[@]}"
 
