@@ -14,11 +14,6 @@
   /* ===================== 1. Web Speech API shim ===================== */
   var map = {}, seq = 0, currentId = null, pausedU = null;
 
-  var fallbackVoices = [
-    { name: 'Android 中文语音', lang: 'zh-CN', voiceURI: 'native:zh-CN', 'default': true, localService: true },
-    { name: 'Android English', lang: 'en-US', voiceURI: 'native:en-US', 'default': false, localService: true }
-  ];
-
   function Utterance(text) {
     this.text = String(text == null ? '' : text);
     this.lang = 'zh-CN'; this.rate = 1; this.pitch = 1; this.volume = 1;
@@ -45,7 +40,7 @@
       var arr = JSON.parse(window.AndroidTts.getVoices() || '[]');
       if (arr && arr.length) return arr;
     } catch (e) {}
-    return fallbackVoices;
+    return [];
   }
 
   var synth = {
@@ -433,6 +428,30 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  /* (Re)build the voice <select> from a real voice list. Empty list => only the
+     "Auto" option, so the user never sees a fake, unapplicable choice. */
+  function populateVoiceSel(voices) {
+    var sel = document.getElementById('__tf_voice');
+    if (!sel) return;
+    var zh = [], en = [], other = [], i, v;
+    for (i = 0; i < (voices || []).length; i++) {
+      v = voices[i];
+      var vl = ((v && v.lang) || '').toLowerCase();
+      var nm = (v && v.name) || '';
+      if (!nm) continue;
+      if (vl.indexOf('zh') === 0) zh.push(nm);
+      else if (vl.indexOf('en') === 0) en.push(nm);
+      else other.push(nm);
+    }
+    var cur = sel.value;
+    var html = '<option value="">自动 / Auto</option>';
+    if (zh.length) html += '<optgroup label="中文 zh">' + optItems(zh) + '</optgroup>';
+    if (en.length) html += '<optgroup label="English en">' + optItems(en) + '</optgroup>';
+    if (other.length) html += '<optgroup label="其他 / Other">' + optItems(other) + '</optgroup>';
+    sel.innerHTML = html;
+    if (cur) { try { sel.value = cur; } catch (e) {} }
+  }
+
   function buildBar() {
     if (pageHasOwnTts()) return false;
     if (document.body && document.body.getAttribute('data-tf-dir') === '1') return false;
@@ -471,16 +490,18 @@
     });
 
     var voiceSel = bar.querySelector('#__tf_voice');
-    var vs = nativeVoices(), zh = [], en = [], opt = '';
-    for (var v = 0; v < vs.length; v++) {
-      var name = vs[v].name || '', vl = vs[v].lang || '';
-      if (/^zh/i.test(vl)) zh.push(name);
-      else if (/^en/i.test(vl)) en.push(name);
-    }
-    if (zh.length) opt += '<optgroup label="中文 zh">' + optItems(zh) + '</optgroup>';
-    if (en.length) opt += '<optgroup label="English en">' + optItems(en) + '</optgroup>';
-    voiceSel.innerHTML = '<option value="">自动 / Auto</option>' + opt;
     voiceSel.addEventListener('change', function () { setVoice(voiceSel.value); });
+    /* The native TTS engine initializes asynchronously, so voices are usually not
+       ready when this bar is first built. Fill now (possibly empty), refresh when
+       the engine reports ready, and poll briefly in case init is still pending. */
+    populateVoiceSel(nativeVoices());
+    window.__tfRefreshVoices = function () { populateVoiceSel(nativeVoices()); };
+    var _vTries = 0;
+    (function pollVoices() {
+      var live = nativeVoices();
+      if (live.length) { populateVoiceSel(live); return; }
+      if (_vTries++ < 6) setTimeout(pollVoices, 500);
+    })();
 
     var sessEls = bar.querySelectorAll('.__tf_sess');
     for (var n = 0; n < sessEls.length; n++) {

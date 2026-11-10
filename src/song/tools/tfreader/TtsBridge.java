@@ -52,12 +52,25 @@ public class TtsBridge {
                 public void onInit(int status) {
                     if (status == TextToSpeech.SUCCESS) {
                         ready = true;
+                        /* Warm the engine up so getVoices() returns the full set on
+                           implementations that lazy-load voice data. */
+                        try { tts.setLanguage(Locale.getDefault()); } catch (Throwable ignored) {}
                         synchronized (waiting) {
                             for (String[] p : waiting) {
                                 doSpeak(p[0], p[1], p[2], Float.parseFloat(p[3]));
                             }
                             waiting.clear();
                         }
+                        /* Push the now-available voice list to any page that has
+                           already built its reading bar. */
+                        try {
+                            final String js = "if(window.__tfRefreshVoices)window.__tfRefreshVoices();";
+                            act.runOnUiThread(new Runnable() {
+                                public void run() {
+                                    try { web.evaluateJavascript(js, null); } catch (Throwable ignored) {}
+                                }
+                            });
+                        } catch (Throwable ignored) {}
                     } else {
                         toast("系统语音引擎不可用，朗读功能将失效");
                     }
