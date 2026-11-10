@@ -97,18 +97,24 @@ public class FormatConverter {
         "blockquote{border-left-color:#5a5240;color:#a8a091}" +
         "hr{border-top-color:#3a372f}}";
 
-    /** Fixed chapter bar injected into EPUB chapter pages. */
+    /**
+     * Chapter bar for EPUB chapter pages. It sits at the TOP on purpose: the
+     * injected TTS bar is fixed at the bottom with a higher z-index, so a bottom
+     * chapter bar would be covered as soon as reading aloud starts. We must also
+     * leave the bridge's own body padding-bottom untouched, or the TTS bar would
+     * cover the last lines of the chapter.
+     */
     private static final String CHAPNAV_CSS =
-        "#__tf_chapnav{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;" +
-        "display:flex;gap:1px;background:#d6cbb2;border-top:1px solid #bdb096;" +
+        "#__tf_chapnav{position:fixed;left:0;right:0;top:0;z-index:2147483000;" +
+        "display:flex;gap:1px;background:#d6cbb2;border-bottom:1px solid #bdb096;" +
         "font:15px/1.25 system-ui,-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;" +
-        "box-shadow:0 -2px 9px rgba(0,0,0,.12);padding-bottom:env(safe-area-inset-bottom)}" +
+        "box-shadow:0 2px 9px rgba(0,0,0,.12);padding-top:env(safe-area-inset-top)}" +
         "#__tf_chapnav a{flex:1;min-width:0;text-align:center;padding:12px 3px;" +
         "color:#33485e;text-decoration:none;background:#faf7ef;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
         "#__tf_chapnav a:active{background:#e6d9b8}" +
         "#__tf_chapnav a.__dis{color:#a99f8b;pointer-events:none}" +
-        "body{padding-bottom:72px!important}";
+        "html{scroll-padding-top:58px}body{padding-top:58px!important}";
 
     private static String escapeHtml(String s) {
         if (s == null) return "";
