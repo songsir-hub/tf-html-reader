@@ -105,7 +105,7 @@ public class SafIndex {
         String p = rel.toLowerCase(Locale.US);
         int dot = p.lastIndexOf('.');
         String e = dot >= 0 ? p.substring(dot + 1) : "";
-        if (e.equals("html") || e.equals("htm")) return "text/html";
+        if (e.equals("html") || e.equals("htm") || e.equals("xhtml") || e.equals("xht")) return "text/html";
         if (e.equals("css")) return "text/css";
         if (e.equals("js") || e.equals("mjs")) return "application/javascript";
         if (e.equals("json") || e.equals("webmanifest") || e.equals("manifest")) return "application/json";

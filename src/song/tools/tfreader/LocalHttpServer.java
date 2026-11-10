@@ -151,10 +151,18 @@ public class LocalHttpServer {
                 return;
             }
 
-            /* --- Book formats that must be converted before display --- */
+            /* --- Book formats that must be converted before display ---
+               Only a path that IS a container file converts; a request for
+               something INSIDE a container was already handled above by
+               zips.splitRequest(), so a plain suffix test is safe here. */
             String lcRel = rel.toLowerCase(Locale.US);
             boolean isContainerFile = ZipIndex.isContainer(rel)
-                    && !lcRel.endsWith(".zip");   // .zip is browsed, not converted
+                    && !lcRel.endsWith(".zip");
+            /* Guard: a nested path like "a.docx/word/x.xml" ends in .xml, but a
+               path like "a.docx/word/media/pic.docx" would end in .docx while
+               being an ENTRY. Such a request resolves to no SAF file anyway, so
+               requiring a real indexed file removes the ambiguity entirely. */
+            if (isContainerFile && index.resolve(rel) == null) isContainerFile = false;
 
             if (FormatConverter.convertible(rel) || isContainerFile) {
                 Uri fu = index.resolve(rel);
