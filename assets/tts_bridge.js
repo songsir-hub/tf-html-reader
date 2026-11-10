@@ -138,7 +138,17 @@
          which is what made certain long paragraphs sound like they stalled. */
       if (END_PUNCT.indexOf(ch) >= 0 && buf.length > 24) { out.push(buf); buf = ''; }
       else if (SOFT_PUNCT.indexOf(ch) >= 0 && buf.length >= 100) { out.push(buf); buf = ''; }
-      else if (buf.length >= MAXLEN) { out.push(buf); buf = ''; }
+      else if (buf.length >= MAXLEN) {
+        /* Break on a WORD boundary, never mid-word. Find the last space in the
+           buffer and cut there; the remainder (after the space) carries into the
+           next segment. Long English sentences with no comma hit MAXLEN here, and
+           cutting on the space keeps the TTS engine from stumbling on a clipped
+           word -- which previously read as a pause/stall. A single token longer
+           than MAXLEN has no space, so the hard cut is still the only option. */
+        var sp = buf.lastIndexOf(' ');
+        if (sp >= 120) { out.push(buf.slice(0, sp)); buf = buf.slice(sp + 1); }
+        else { out.push(buf); buf = ''; }
+      }
     }
     if (buf) out.push(buf);
     return out;
@@ -217,9 +227,16 @@
       var t = textOf(el);
       if (t.length < 2) continue;
       el.setAttribute('data-tf-collected', '1');
+      el._tfIsCollected = true;
       var chunks = splitText(t);
       var target = detectLang(t) === 'en' ? en : zh;
-      for (var j = 0; j < chunks.length; j++) target.push({ text: chunks[j], el: el });
+      var _pos = 0;
+      for (var j = 0; j < chunks.length; j++) {
+        var _ct = chunks[j];
+        var _cstart = _pos, _cend = _pos + _ct.length;
+        _pos = _cend;
+        target.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend });
+      }
     }
     if (!zh.length && !en.length) {
       /* Arbitrary HTML ebook: no semantic paragraph tags. Fall back to plain text. */
@@ -327,24 +344,18 @@
     s.lastEls = null; s.lastMarkIdx = -1;
   }
   function markNow(s) {
-    /* Highlight the CURRENT sentence (one or more wrapped <span class="__tf_sent">),
-       not the whole paragraph. Several sentences share a paragraph block, so we
-       track by chunk index and only touch the DOM when it actually changes. */
+    /* Highlight the whole block (paragraph / heading / list item) that holds the
+       current sentence. Per-sentence highlight required wrapping nested text in
+       <span>s, which silently failed on paragraphs with nested tags; paragraph
+       granularity is reliable across every kind of content. */
     var idx = s.queue.length ? s.queue[0].idx : s.idx;
     if (s.lastMarkIdx === idx) return;
     clearMark(s);
     s.lastMarkIdx = idx;
     var ch = s.chunks[idx];
-    if (!ch) return;
-    var els = (ch.sentEls && ch.sentEls.length) ? ch.sentEls
-            : (ch.el ? [ch.el] : null);
-    s.lastEls = els;
-    if (!els) return;
-    for (var i = 0; i < els.length; i++) {
-      if (els[i] && els[i].className != null) {
-        els[i].className = String(els[i].className) + ' __tf_active';
-      }
-    }
+    if (!ch || !ch.el) return;
+    s.lastEls = [ch.el];
+    if (ch.el.className != null) ch.el.className = String(ch.el.className) + ' __tf_active';
   }
   function finish(s) {
     s.playing = false; s.queue = []; clearStuck(s); clearMark(s);
@@ -408,143 +419,96 @@
     try { window.AndroidTts.onState(txt); } catch (e) {}
   }
 
-  /* ===================== 3b. per-sentence spans + click-to-read ========== */
-  /* Wrap each collected sentence in a clickable <span class="__tf_sent"> so a tap
-     starts reading from that exact sentence. The span carries the final chunk
-     index, so the click handler can jump straight to it. Wrapping is best-effort:
-     any failure on a block is swallowed and that block simply stays un-clickable. */
-  function collapsedRangeToRaw(nodeVal, targetStart, targetEnd) {
-    /* Map a [start,end) range in the *collapsed* (whitespace→single-space) view of
-       nodeVal back to raw offsets within nodeVal. Returns [rawStart, rawEnd]. */
-    var ci = 0, raw = 0, rs = -1, re = -1;
-    while (raw <= nodeVal.length) {
-      if (rs < 0 && ci >= targetStart) rs = raw;
-      if (ci >= targetEnd) { re = raw; break; }
-      if (raw >= nodeVal.length) break;
-      var ch = nodeVal.charAt(raw);
-      if (/\s/.test(ch)) {
-        var j = raw;
-        while (j < nodeVal.length && /\s/.test(nodeVal.charAt(j))) j++;
-        if (ci > 0) ci += 1;
-        raw = j;
-      } else { ci += 1; raw += 1; }
+  /* ===================== 3b. click-to-read via caret position ============== */
+  /* A tap starts reading from the sentence under the caret. We resolve the tap to
+     a character offset with caretPositionFromPoint / caretRangeFromPoint, which
+     works even when the clicked paragraph contains nested <b>/<i>/<a> tags -- the
+     case where the old span-wrapping approach silently failed. The listener is
+     registered in the CAPTURE phase so a page's own bubble-phase click handler
+     (e.g. a table-of-contents toggle) cannot swallow the tap. No DOM mutation is
+     performed, so it is robust on every kind of content. */
+  function buildNormMap(R) {
+    /* Map every raw index of R to its index in the whitespace-collapsed view
+       (same collapse as textOf: runs of whitespace -> one space, ends trimmed). */
+    var map = new Array(R.length + 1);
+    var normi = 0, prevSpace = true, rawi;
+    for (rawi = 0; rawi < R.length; rawi++) {
+      map[rawi] = normi;
+      if (/\s/.test(R.charAt(rawi))) {
+        if (!prevSpace) { normi++; prevSpace = true; }
+      } else { normi++; prevSpace = false; }
     }
-    if (rs < 0) rs = 0;
-    if (re < 0) re = nodeVal.length;
-    return [rs, re];
+    map[R.length] = normi;
+    return map;
   }
-  function normToRaw(str, target) {
-    var ci = 0, raw = 0;
-    while (raw < str.length) {
-      if (ci >= target) break;
-      var ch = str.charAt(raw);
-      if (/\s/.test(ch)) {
-        var j = raw;
-        while (j < str.length && /\s/.test(str.charAt(j))) j++;
-        if (ci > 0) ci += 1;
-        raw = j;
-      } else { ci += 1; raw += 1; }
-    }
-    return raw;
-  }
-  function wrapNode(node, arr) {
-    var val = node.nodeValue;
-    if (val == null || val.length === 0) return;
-    var parts = [], cursor = 0, i;
-    for (i = 0; i < arr.length; i++) {
-      var iv = arr[i];
-      if (iv.ls > cursor) parts.push(document.createTextNode(val.slice(cursor, iv.ls)));
-      var span = document.createElement('span');
-      span.className = '__tf_sent';
-      span.setAttribute('data-tf-idx', String(iv.idx));
-      span.textContent = val.slice(iv.ls, iv.le);
-      parts.push(span);
-      if (iv.ch.sentEls) iv.ch.sentEls.push(span);
-      cursor = iv.le;
-    }
-    if (cursor < val.length) parts.push(document.createTextNode(val.slice(cursor)));
-    var parent = node.parentNode;
-    if (!parent) return;
-    for (i = 0; i < parts.length; i++) parent.insertBefore(parts[i], node);
-    parent.removeChild(node);
-  }
-  function wrapBlock(elx, items) {
-    var walker = document.createTreeWalker(elx, NodeFilter.SHOW_TEXT, null, false);
-    var segs = [], rpos = 0, n;
+  function rawOffsetInEl(el, node, offset) {
+    /* Raw character offset of (node, offset) within el's concatenated text. */
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var raw = 0, n;
     while ((n = walker.nextNode())) {
-      if (n.nodeValue == null || n.nodeValue.length === 0) continue;
-      segs.push({ node: n, rStart: rpos, rEnd: rpos + n.nodeValue.length, raw: n.nodeValue });
-      rpos += n.nodeValue.length;
+      if (n === node) return raw + offset;
+      raw += (n.nodeValue || '').length;
     }
-    if (!segs.length) return;
-    var Traw = '', k;
-    for (k = 0; k < segs.length; k++) Traw += segs[k].raw;
-    var Tnorm = Traw.replace(/\s+/g, ' ');
-    var cursor = 0;
-    var byNode = new Map();
-    for (k = 0; k < items.length; k++) {
-      var it = items[k];
-      var norm = it.ch.text.replace(/\s+/g, ' ');
-      var cs = Tnorm.indexOf(norm, cursor);
-      if (cs < 0) cs = cursor;
-      var ce = cs + norm.length;
-      cursor = ce;
-      var gStart = normToRaw(Traw, cs);
-      var gEnd = normToRaw(Traw, ce);
-      for (var m = 0; m < segs.length; m++) {
-        var sg = segs[m];
-        if (sg.rEnd <= gStart || sg.rStart >= gEnd) continue;
-        var ls = Math.max(sg.rStart, gStart) - sg.rStart;
-        var le = Math.min(sg.rEnd, gEnd) - sg.rStart;
-        if (le <= ls) continue;
-        var pair = collapsedRangeToRaw(sg.raw, ls, le);
-        ls = pair[0]; le = pair[1];
-        if (le <= ls) continue;
-        var arr = byNode.get(sg.node);
-        if (!arr) { arr = []; byNode.set(sg.node, arr); }
-        arr.push({ ls: ls, le: le, idx: it.idx, ch: it.ch });
+    return -1;
+  }
+  function chunkForClick(hit, normOffset) {
+    /* Global chunk index to start from, or null. Picks the chunk of `hit` whose
+       normalized span contains the tap; if the tap lands in whitespace, falls
+       back to the first chunk of `hit`. */
+    var langs = ['zh', 'en'], k, lang, best = -1, fallback = -1;
+    for (k = 0; k < langs.length; k++) {
+      lang = langs[k];
+      var arr = S[lang].chunks, i;
+      for (i = 0; i < arr.length; i++) {
+        var ch = arr[i];
+        if (ch.el !== hit) continue;
+        if (fallback < 0) fallback = i;
+        if (normOffset >= ch._start && normOffset < ch._end) { best = i; break; }
+      }
+      if (best >= 0) return { lang: lang, idx: best };
+    }
+    if (fallback >= 0) {
+      for (k = 0; k < langs.length; k++) {
+        lang = langs[k];
+        if (S[lang].chunks[fallback] && S[lang].chunks[fallback].el === hit)
+          return { lang: lang, idx: fallback };
       }
     }
-    byNode.forEach(function (arr, node) {
-      arr.sort(function (a, b) { return a.ls - b.ls; });
-      wrapNode(node, arr);
-    });
+    return null;
   }
-  function applySentenceSpans() {
-    ['zh', 'en'].forEach(function (lang) {
-      var s = S[lang];
-      if (!s.chunks.length) return;
-      var map = new Map();
-      var groups = [];
-      s.chunks.forEach(function (ch, idx) {
-        ch._idx = idx; ch._lang = lang; ch.sentEls = ch.sentEls || [];
-        if (!ch.el) return;
-        var g = map.get(ch.el);
-        if (!g) { g = { el: ch.el, items: [] }; map.set(ch.el, g); groups.push(g); }
-        g.items.push({ ch: ch, idx: idx });
-      });
-      groups.forEach(function (g) {
-        try { wrapBlock(g.el, g.items); } catch (e) {}
-      });
-    });
-  }
-  function onSentenceClick(e) {
+  function onCaretClick(e) {
     var t = e.target;
     if (!t || !t.closest) return;
     /* Don't hijack taps on links, form controls, or our own bar. */
     if (t.closest('a, button, select, input, textarea, #__tf_tts_bar')) return;
-    var span = t.closest('.__tf_sent');
-    if (!span) return;
-    var idx = parseInt(span.getAttribute('data-tf-idx'), 10);
-    if (isNaN(idx)) return;
-    var lang = null;
-    if (S.zh.chunks[idx] && S.zh.chunks[idx]._lang === 'zh') lang = 'zh';
-    else if (S.en.chunks[idx] && S.en.chunks[idx]._lang === 'en') lang = 'en';
-    if (!lang) return;
-    var s = S[lang];
-    if (!s.chunks.length || idx < 0 || idx >= s.chunks.length) return;
-    s.idx = idx;
-    begin(lang, false);
+    if (!window.AndroidTts) return;
+    var x = e.clientX, y = e.clientY;
+    var node = null, off = 0;
+    if (document.caretPositionFromPoint) {
+      var cp = document.caretPositionFromPoint(x, y);
+      if (cp) { node = cp.offsetNode; off = cp.offset; }
+    } else if (document.caretRangeFromPoint) {
+      var cr = document.caretRangeFromPoint(x, y);
+      if (cr) { node = cr.startContainer; off = cr.startOffset; }
+    }
+    if (!node) return;
+    /* Walk up to the nearest element we actually collected. */
+    var hit = null, a = (node.nodeType === 3) ? node.parentElement : node;
+    while (a && a !== document.body) {
+      if (a._tfIsCollected || a.hasAttribute('data-tf-collected')) { hit = a; break; }
+      a = a.parentElement;
+    }
+    if (!hit) return;
+    var raw = rawOffsetInEl(hit, node, off);
+    if (raw < 0) return;
+    var map = buildNormMap(hit.textContent || '');
+    var normOffset = (raw < map.length) ? map[raw] : map[map.length - 1];
+    var found = chunkForClick(hit, normOffset);
+    if (!found) return;
+    var s = S[found.lang];
+    if (!s.chunks.length || found.idx < 0 || found.idx >= s.chunks.length) return;
+    s.idx = found.idx;
+    begin(found.lang, false);
   }
 
   /* ===================== 4. blog-style reading bar ===================== */
@@ -568,7 +532,6 @@
     '.__tf_now{font-size:12px;color:#7a715f;flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
     '.__tf_active{background:#fdf3d8!important;box-shadow:inset 3px 0 0 #b4402f}' +
-    '.__tf_sent{cursor:pointer}' +
     /* No !important here: pages with their own fixed-height body (NCE-style
        readers) must keep their layout instead of being forced into ours. */
     'body{padding-bottom:96px}';
@@ -774,20 +737,25 @@
 
   function init() {
     if (document.body && document.body.getAttribute('data-tf-dir') === '1') return;
+    /* Prefer the blog article body, then the ebook <main> (which holds the
+       foreword paragraphs that live as direct children BEFORE the first
+       <article>), then a bare <article>, then the whole document. The old order
+       picked <article> first and silently dropped the foreword <p>s that sit
+       outside it. */
     var root = document.querySelector('.post-content') ||
-               document.querySelector('article') ||
-               document.querySelector('main') || document.body;
+               document.querySelector('main') ||
+               document.querySelector('article') || document.body;
     if (!root || !document.body) return;
     var collected = collect(root);
     S.zh.chunks = collected.zh;
     S.en.chunks = collected.en;
     if (!S.zh.chunks.length && !S.en.chunks.length) return;
     if (!pageHasOwnTts()) {
-      /* Wrap each sentence in a clickable span so a tap starts reading from it.
-         Skipped when the page ships its own blog-tts.js bar (it manages its own
-         spans and we must not mutate its DOM). */
-      applySentenceSpans();
-      document.addEventListener('click', onSentenceClick);
+      /* Tap-to-read: resolve the tap to a sentence via caret position, registered
+         in the capture phase so pages with their own click handlers (e.g. a TOC)
+         cannot swallow it. No DOM mutation, so it works on paragraphs with nested
+         tags where span-wrapping previously failed. */
+      document.addEventListener('click', onCaretClick, true);
     }
     barReady = buildBar();
     if (barReady) render();
