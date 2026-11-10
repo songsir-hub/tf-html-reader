@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Pure command-line APK build: aapt2 + javac + d8 + zipalign + apksigner.
+# Deliberately avoids Gradle/AGP and all Maven dependencies, so the cloud
+# build needs nothing beyond the Android SDK preinstalled on GitHub runners.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+  for c in /usr/local/lib/android/sdk /opt/android-sdk "$HOME/Android/Sdk"; do
+    [ -d "$c" ] && SDK="$c" && break
+  done
+fi
+if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then echo "ERROR: Android SDK not found"; exit 1; fi
+
+BT="$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1)"
+PLAT="$(ls -d "$SDK"/platforms/android-*/ 2>/dev/null | sort -V | tail -1)"
+if [ -z "$BT" ] || [ -z "$PLAT" ]; then echo "ERROR: build-tools / platform missing"; exit 1; fi
+BT="${BT%/}"; PLAT="${PLAT%/}"
+ANDROID_JAR="$PLAT/android.jar"
+AAPT2="$BT/aapt2"; D8="$BT/d8"; ZIPALIGN="$BT/zipalign"; APKSIGNER="$BT/apksigner"
+echo "SDK      = $SDK"
+echo "tools    = $BT"
+echo "platform = $PLAT"
+
+BUILD="$ROOT/build"
+OUT="$ROOT/out"
+rm -rf "$BUILD" "$OUT"
+mkdir -p "$BUILD/flat" "$BUILD/classes" "$BUILD/dex" "$OUT"
+
+echo "== [1/6] compile resources =="
+"$AAPT2" compile -o "$BUILD/flat" res/values/strings.xml
+FLATS=()
+for f in "$BUILD"/flat/*.flat; do FLATS+=(-R "$f"); done
+
+echo "== [2/6] link APK skeleton =="
+"$AAPT2" link \
+  -o "$BUILD/base.apk" \
+  -I "$ANDROID_JAR" \
+  --manifest AndroidManifest.xml \
+  -A assets \
+  --min-sdk-version 24 --target-sdk-version 29 \
+  "${FLATS[@]}"
+
+echo "== [3/6] javac =="
+find src -name '*.java' > "$BUILD/sources.txt"
+mapfile -t SOURCES < "$BUILD/sources.txt"
+set +e
+javac -source 8 -target 8 -encoding UTF-8 -nowarn \
+  -bootclasspath "$ANDROID_JAR" -cp "$ANDROID_JAR" \
+  -d "$BUILD/classes" "${SOURCES[@]}" > "$BUILD/javac.log" 2>&1
+JAVAC_RC=$?
+if [ "$JAVAC_RC" -ne 0 ]; then
+  echo "-- bootclasspath mode rejected by this JDK, retrying with --release 8 --"
+  javac --release 8 -encoding UTF-8 -nowarn \
+    -cp "$ANDROID_JAR" -d "$BUILD/classes" "${SOURCES[@]}" > "$BUILD/javac.log" 2>&1
+  JAVAC_RC=$?
+fi
+set -e
+cat "$BUILD/javac.log"
+if [ "$JAVAC_RC" -ne 0 ]; then echo "ERROR: javac failed ($JAVAC_RC)"; exit "$JAVAC_RC"; fi
+
+echo "== [4/6] d8 -> classes.dex =="
+find "$BUILD/classes" -name '*.class' > "$BUILD/classes.txt"
+mapfile -t CLASSES < "$BUILD/classes.txt"
+"$D8" --lib "$ANDROID_JAR" --min-api 24 --output "$BUILD/dex" "${CLASSES[@]}"
+cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
+(cd "$BUILD/dex" && zip -q "$BUILD/unsigned.apk" classes.dex)
+
+echo "== [5/6] zipalign =="
+"$ZIPALIGN" -p -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
+
+echo "== [6/6] sign + verify =="
+keytool -genkeypair -v \
+  -keystore "$BUILD/debug.keystore" \
+  -storepass android -alias androiddebugkey -keypass android \
+  -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=TFCard HTML Reader, O=Personal, C=CN" >/dev/null 2>&1
+
+"$APKSIGNER" sign \
+  --ks "$BUILD/debug.keystore" \
+  --ks-pass pass:android --key-pass pass:android \
+  --out "$OUT/tf-html-reader.apk" "$BUILD/aligned.apk"
+"$APKSIGNER" verify --verbose "$OUT/tf-html-reader.apk"
+
+echo "== DONE =="
+ls -lh "$OUT/tf-html-reader.apk"

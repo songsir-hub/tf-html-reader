@@ -1,0 +1,45 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          ls -d /usr/local/lib/android/sdk/build-tools/*/ 2>/dev/null || true
+          ls -d /usr/local/lib/android/sdk/platforms/android-*/ 2>/dev/null || true
+
+      - name: Build unsigned -> signed APK
+        run: bash build.sh
+
+      - name: Assert artifact exists and is a real APK
+        run: |
+          test -s out/tf-html-reader.apk
+          unzip -l out/tf-html-reader.apk | grep -E 'classes.dex|AndroidManifest.xml|assets/tts_bridge.js'
+          sha256sum out/tf-html-reader.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tf-html-reader-apk
+          path: out/tf-html-reader.apk
+          if-no-files-found: error

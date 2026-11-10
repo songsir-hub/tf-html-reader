@@ -1,0 +1,424 @@
+package song.tools.tfreader;
+
+import android.content.ContentResolver;
+import android.content.res.AssetFileDescriptor;
+import android.net.Uri;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Minimal loopback HTTP/1.1 server. Every request is served straight from the SAF tree.
+ * A real HTTP origin (instead of file:// or an intercepted virtual host) is what makes
+ * fetch(), relative assets, CORS/same-origin and audio Range/206 all behave normally.
+ */
+public class LocalHttpServer {
+
+    private static final byte[] BRIDGE_TAG =
+            "<script src=\"/__tts_bridge.js\"></script>".getBytes();
+
+    private final ContentResolver cr;
+    private final SafIndex index;
+    private final byte[] bridgeJs;
+    private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    private ServerSocket server;
+    private Thread acceptThread;
+    private volatile boolean running = true;
+    private int port = -1;
+
+    public LocalHttpServer(ContentResolver cr, SafIndex index, byte[] bridgeJs) {
+        this.cr = cr;
+        this.index = index;
+        this.bridgeJs = bridgeJs;
+    }
+
+    public void start() throws IOException {
+        server = new ServerSocket(0, 24, InetAddress.getByName("127.0.0.1"));
+        port = server.getLocalPort();
+        acceptThread = new Thread(new Runnable() {
+            public void run() { acceptLoop(); }
+        }, "tf-http");
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+    }
+
+    public int getPort() { return port; }
+
+    public void stop() {
+        running = false;
+        try { if (server != null) server.close(); } catch (Exception ignored) {}
+        pool.shutdownNow();
+    }
+
+    private void acceptLoop() {
+        while (running) {
+            try {
+                final Socket s = server.accept();
+                pool.execute(new Runnable() { public void run() { handle(s); } });
+            } catch (Exception e) {
+                if (!running) break;
+            }
+        }
+    }
+
+    private void handle(Socket socket) {
+        InputStream in = null;
+        OutputStream out = null;
+        try {
+            socket.setSoTimeout(30000);
+            in = new BufferedInputStream(socket.getInputStream());
+            out = socket.getOutputStream();
+
+            String line = readLine(in);
+            if (line == null || line.length() == 0) return;
+            String[] parts = line.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0].toUpperCase(Locale.US);
+            String raw = parts[1];
+            int q = raw.indexOf('?');
+            if (q >= 0) raw = raw.substring(0, q);
+
+            Map<String, String> headers = new HashMap<String, String>();
+            while (true) {
+                String h = readLine(in);
+                if (h == null || h.length() == 0) break;
+                int c = h.indexOf(':');
+                if (c > 0) headers.put(h.substring(0, c).trim().toLowerCase(Locale.US),
+                        h.substring(c + 1).trim());
+            }
+
+            String rel = SafIndex.decode(raw);
+            while (rel.startsWith("/")) rel = rel.substring(1);
+
+            if (rel.equals("__tts_bridge.js")) {
+                write(out, method, 200, "OK", "application/javascript; charset=utf-8",
+                        bridgeJs, -1, -1, -1, null);
+                return;
+            }
+            if (rel.equals("favicon.ico")) { notFound(out, method); return; }
+
+            /* Service Workers are deliberately disabled: the whole site is already local,
+               and a cache-first SW would keep serving stale files after the TF card is updated. */
+            String lc = rel.toLowerCase(Locale.US);
+            if (lc.endsWith("sw.js") || lc.endsWith("service-worker.js") ||
+                    lc.contains("service-worker") || lc.endsWith("sw.min.js")) {
+                notFound(out, method);
+                return;
+            }
+
+            if (rel.length() == 0 || rel.endsWith("/")) {
+                String candidate = rel + "index.html";
+                if (index.exists(candidate)) rel = candidate;
+                else { directoryListing(out, method, rel); return; }
+            }
+
+            Uri u = index.resolve(rel);
+            if (u == null && (rel.endsWith("index.html") || rel.endsWith("index.htm"))) {
+                String dir = rel.substring(0, rel.lastIndexOf('/') + 1);
+                directoryListing(out, method, dir);
+                return;
+            }
+            if (u == null) { notFound(out, method); return; }
+
+            String mime = SafIndex.mimeOf(rel);
+            boolean isHtml = mime.equals("text/html");
+
+            if (isHtml) {
+                byte[] body = readAll(u);
+                if (body == null) { notFound(out, method); return; }
+                String charset = detectCharset(body);
+                byte[] injected = injectBridge(body);
+                String ct = "text/html; charset=" + charset;
+                write(out, method, 200, "OK", ct, injected, -1, -1, -1, null);
+                return;
+            }
+
+            long total = lengthOf(u);
+            if (total < 0) {
+                byte[] body = readAll(u);
+                if (body == null) { notFound(out, method); return; }
+                String ct = withCharset(mime);
+                write(out, method, 200, "OK", ct, body, -1, -1, -1, null);
+                return;
+            }
+
+            long start = 0, end = total - 1;
+            boolean partial = false;
+            String range = headers.get("range");
+            if (range != null && range.startsWith("bytes=")) {
+                String spec = range.substring(6).split(",")[0].trim();
+                int dash = spec.indexOf('-');
+                if (dash >= 0) {
+                    try {
+                        String a = spec.substring(0, dash).trim();
+                        String b = spec.substring(dash + 1).trim();
+                        if (a.length() == 0 && b.length() > 0) {
+                            long suffix = Long.parseLong(b);
+                            start = Math.max(0, total - suffix);
+                            end = total - 1;
+                        } else {
+                            if (a.length() > 0) start = Long.parseLong(a);
+                            if (b.length() > 0) end = Long.parseLong(b);
+                        }
+                        partial = true;
+                    } catch (Exception ignored) { partial = false; start = 0; end = total - 1; }
+                }
+            }
+            if (start < 0) start = 0;
+            if (end >= total) end = total - 1;
+            if (start > end || start >= total) {
+                Map<String, String> h = new HashMap<String, String>();
+                h.put("Content-Range", "bytes */" + total);
+                write(out, method, 416, "Range Not Satisfiable", "text/plain",
+                        new byte[0], 0, 0, total, h);
+                return;
+            }
+
+            long count = partial ? (end - start + 1) : total;
+            InputStream data = cr.openInputStream(u);
+            if (data == null) { notFound(out, method); return; }
+            if (start > 0) skipFully(data, start);
+            InputStream bounded = new LimitedInputStream(data, count);
+            Map<String, String> extra = new HashMap<String, String>();
+            if (partial) extra.put("Content-Range", "bytes " + start + "-" + end + "/" + total);
+            writeStream(out, method, partial ? 206 : 200,
+                    partial ? "Partial Content" : "OK", withCharset(mime),
+                    bounded, count, partial ? start : -1, partial ? end : -1, total, extra);
+        } catch (Exception ignored) {
+        } finally {
+            if (in != null) { try { in.close(); } catch (Exception ignored) {} }
+            if (out != null) { try { out.flush(); } catch (Exception ignored) {} }
+            try { socket.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void notFound(OutputStream out, String method) throws IOException {
+        write(out, method, 404, "Not Found", "text/plain; charset=utf-8",
+                "404 Not Found".getBytes("UTF-8"), -1, -1, -1, null);
+    }
+
+    private void directoryListing(OutputStream out, String method, String dir) throws IOException {
+        List<String> all = index.getHtmlFiles();
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+          .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+          .append("<title>TF 卡目录</title><style>")
+          .append("body{font:16px/1.8 system-ui,sans-serif;padding:18px;background:#faf8f4;color:#222}")
+          .append("h1{font-size:20px}li{margin:8px 0}a{color:#1a5c8a;text-decoration:none}")
+          .append("p{color:#666;font-size:14px}</style></head><body>")
+          .append("<h1>TF 卡 / ").append(escapeHtml(dir.length() == 0 ? "/" : dir)).append("</h1>");
+        if (all.isEmpty()) {
+            sb.append("<p>未找到 HTML 文件。请点顶部「选目录」重新选择 TF 卡文件夹。</p>");
+        } else {
+            sb.append("<p>共 ").append(all.size()).append(" 个页面</p><ul>");
+            for (String rel : all) {
+                if (dir.length() > 0 && !rel.startsWith(dir)) continue;
+                sb.append("<li><a href=\"/").append(SafIndex.encodePath(rel))
+                  .append("\">").append(escapeHtml(rel)).append("</a></li>");
+            }
+            sb.append("</ul>");
+        }
+        sb.append("</body></html>");
+        byte[] body = injectBridge(sb.toString().getBytes("UTF-8"));
+        write(out, method, 200, "OK", "text/html; charset=utf-8", body, -1, -1, -1, null);
+    }
+
+    private static String escapeHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    private static String withCharset(String mime) {
+        if (mime.startsWith("text/") || mime.equals("application/javascript") ||
+                mime.equals("application/json") || mime.equals("application/xml") ||
+                mime.equals("image/svg+xml")) return mime + "; charset=utf-8";
+        return mime;
+    }
+
+    private static String detectCharset(byte[] b) {
+        int n = Math.min(b.length, 2048);
+        String head = new String(b, 0, n).toLowerCase(Locale.US);
+        int i = head.indexOf("charset");
+        if (i >= 0) {
+            int eq = head.indexOf('=', i);
+            if (eq >= 0 && eq - i < 12) {
+                String v = head.substring(eq + 1).trim();
+                if (v.startsWith("\"") || v.startsWith("'")) v = v.substring(1);
+                StringBuilder cs = new StringBuilder();
+                for (int k = 0; k < v.length(); k++) {
+                    char c = v.charAt(k);
+                    if (Character.isLetterOrDigit(c) || c == '-' || c == '_') cs.append(c);
+                    else break;
+                }
+                if (cs.length() > 0) return cs.toString();
+            }
+        }
+        return "utf-8";
+    }
+
+    private static byte[] injectBridge(byte[] html) {
+        int limit = Math.min(html.length, 8192);
+        int insert = -1;
+        for (int i = 0; i + 5 < limit; i++) {
+            char c = (char) (html[i] & 0xFF);
+            if (c == '<' && (lower(html[i + 1]) == 'h') && lower(html[i + 2]) == 'e' &&
+                    lower(html[i + 3]) == 'a' && lower(html[i + 4]) == 'd') {
+                for (int j = i + 5; j < limit; j++) {
+                    if ((html[j] & 0xFF) == '>') { insert = j + 1; break; }
+                }
+                break;
+            }
+        }
+        if (insert < 0) {
+            for (int i = 0; i + 6 < limit; i++) {
+                if ((html[i] & 0xFF) == '<' && lower(html[i + 1]) == 'h' &&
+                        lower(html[i + 2]) == 't' && lower(html[i + 3]) == 'm' &&
+                        lower(html[i + 4]) == 'l') {
+                    for (int j = i + 5; j < limit; j++) {
+                        if ((html[j] & 0xFF) == '>') { insert = j + 1; break; }
+                    }
+                    break;
+                }
+            }
+        }
+        if (insert < 0) {
+            /* No <head>: insert just before <body> so the script still runs before page JS,
+               without putting anything ahead of <!DOCTYPE> (which would force quirks mode). */
+            for (int i = 0; i + 5 < limit; i++) {
+                if ((html[i] & 0xFF) == '<' && lower(html[i + 1]) == 'b' &&
+                        lower(html[i + 2]) == 'o' && lower(html[i + 3]) == 'd' &&
+                        lower(html[i + 4]) == 'y') { insert = i; break; }
+            }
+        }
+        if (insert < 0) insert = 0;
+        byte[] out = new byte[html.length + BRIDGE_TAG.length];
+        System.arraycopy(html, 0, out, 0, insert);
+        System.arraycopy(BRIDGE_TAG, 0, out, insert, BRIDGE_TAG.length);
+        System.arraycopy(html, insert, out, insert + BRIDGE_TAG.length, html.length - insert);
+        return out;
+    }
+
+    private static char lower(byte b) {
+        char c = (char) (b & 0xFF);
+        return c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
+    }
+
+    private long lengthOf(Uri u) {
+        AssetFileDescriptor afd = null;
+        try {
+            afd = cr.openAssetFileDescriptor(u, "r");
+            return afd == null ? -1 : afd.getLength();
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (afd != null) { try { afd.close(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private byte[] readAll(Uri u) {
+        InputStream in = null;
+        try {
+            in = cr.openInputStream(u);
+            if (in == null) return null;
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toByteArray();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (in != null) { try { in.close(); } catch (Exception ignored) {} }
+        }
+    }
+
+    private static void skipFully(InputStream in, long n) throws IOException {
+        long left = n;
+        while (left > 0) {
+            long k = in.skip(left);
+            if (k <= 0) {
+                if (in.read() < 0) break;
+                k = 1;
+            }
+            left -= k;
+        }
+    }
+
+    private void write(OutputStream out, String method, int code, String reason, String ct,
+                       byte[] body, long start, long end, long total,
+                       Map<String, String> extra) throws IOException {
+        writeStream(out, method, code, reason, ct,
+                new ByteArrayInputStream(body), body.length, start, end, total, extra);
+    }
+
+    private void writeStream(OutputStream out, String method, int code, String reason, String ct,
+                             InputStream body, long len, long start, long end, long total,
+                             Map<String, String> extra) throws IOException {
+        StringBuilder h = new StringBuilder();
+        h.append("HTTP/1.1 ").append(code).append(' ').append(reason).append("\r\n");
+        h.append("Content-Type: ").append(ct).append("\r\n");
+        h.append("Content-Length: ").append(len).append("\r\n");
+        h.append("Accept-Ranges: bytes\r\n");
+        h.append("Cache-Control: no-store\r\n");
+        h.append("Access-Control-Allow-Origin: *\r\n");
+        h.append("X-Content-Type-Options: nosniff\r\n");
+        h.append("Connection: close\r\n");
+        if (extra != null) {
+            for (Map.Entry<String, String> e : extra.entrySet()) {
+                h.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
+            }
+        }
+        h.append("\r\n");
+        out.write(h.toString().getBytes("UTF-8"));
+        if (!method.equals("HEAD")) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = body.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+        }
+        try { body.close(); } catch (Exception ignored) {}
+    }
+
+    private static String readLine(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        int c;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') break;
+            if (c != '\r') b.write(c);
+        }
+        if (c == -1 && b.size() == 0) return null;
+        return new String(b.toByteArray(), "ISO-8859-1");
+    }
+
+    private static final class LimitedInputStream extends FilterInputStream {
+        private long left;
+        LimitedInputStream(InputStream in, long n) { super(in); left = n; }
+        public int read() throws IOException {
+            if (left <= 0) return -1;
+            int r = super.read();
+            if (r >= 0) left--;
+            return r;
+        }
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (left <= 0) return -1;
+            if (len > left) len = (int) left;
+            int r = super.read(b, off, len);
+            if (r > 0) left -= r;
+            return r;
+        }
+    }
+}
