@@ -60,7 +60,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
         bridgeJs = readAsset("tts_bridge.js");
         index = new SafIndex(getContentResolver());
-        zips = new ZipIndex(getContentResolver());
+        zips = new ZipIndex(getContentResolver(), getCacheDir());
         try {
             server = new LocalHttpServer(getContentResolver(), index, zips, bridgeJs);
             server.start();

@@ -204,6 +204,12 @@ public class LocalHttpServer {
                     else page = conv.docxToHtml(c, title);
                 }
                 if (page == null) { notFound(out, method); return; }
+                /* Converted Word/TXT pages need the reading bridge too, otherwise
+                   the toolbar's 朗读 / EN buttons have nothing to call. The EPUB
+                   table of contents is deliberately left bare (reading a whole
+                   chapter list aloud is noise); chapter pages get the bridge from
+                   the container branch above. */
+                if (!FormatConverter.isEpub(rel)) page = injectBridge(page);
                 write(out, method, 200, "OK", "text/html; charset=utf-8",
                         page, -1, -1, -1, null);
                 return;

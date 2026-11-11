@@ -88,7 +88,14 @@ public class SafIndex {
         if (rel == null) return null;
         String k = rel;
         while (k.startsWith("/")) k = k.substring(1);
-        if (k.indexOf("..") >= 0) return null;
+        /* Reject real path traversal ("a/../b"), but NOT book titles that merely
+           contain an ellipsis, e.g. "诺贝尔文学奖大系...". Six of the user's
+           books have "..." in the filename and were silently skipped by the old
+           indexOf("..") check. */
+        String[] segs = k.split("/");
+        for (int i = 0; i < segs.length; i++) {
+            if (segs[i].equals("..")) return null;
+        }
         Uri u = files.get(k);
         if (u != null) return u;
         String real = lower.get(k.toLowerCase(Locale.US));
