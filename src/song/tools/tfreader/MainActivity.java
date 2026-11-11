@@ -327,7 +327,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .setTitle("阅读背景")
                 .setSingleChoiceItems(adapter, themeIdx, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
-                        setTheme(which);
+                        chooseTheme(which);
                         d.dismiss();
                     }
                 })
@@ -335,7 +335,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .show();
     }
 
-    private void setTheme(int idx) {
+    /* NOT named setTheme(): android.content.Context already has a public
+       setTheme(int), and a private overload cannot override it (javac error). */
+    private void chooseTheme(int idx) {
         if (idx < 0 || idx >= THEME_NAMES.length) return;
         themeIdx = idx;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_THEME, idx).commit();
