@@ -514,24 +514,24 @@
   /* ===================== 4. blog-style reading bar ===================== */
   var CSS =
     '#__tf_tts_bar{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
-    'background:#f7f4ee;border-top:1px solid #d9d0bd;box-shadow:0 -2px 12px rgba(30,40,55,.14);' +
+    'background:var(--tf-bar-bg,#f7f4ee);border-top:1px solid var(--tf-line,#d9d0bd);box-shadow:0 -2px 12px rgba(30,40,55,.14);' +
     'font:14px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
-    'color:#2b3440;padding:8px 10px 10px;overflow:visible;touch-action:pan-y}' +
+    'color:var(--tf-bar-fg,#2b3440);padding:8px 10px 10px;overflow:visible;touch-action:pan-y}' +
     '#__tf_tts_bar *{box-sizing:border-box}' +
     '.__tf_ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}' +
-    '.__tf_ctl label{font-size:12px;color:#6b6152;white-space:nowrap}' +
-    '.__tf_ctl select{font-size:13px;padding:3px 6px;border:1px solid #c9bfa8;' +
-      'border-radius:4px;background:#fff;color:#2b3440;max-width:44vw}' +
+    '.__tf_ctl label{font-size:12px;color:var(--tf-bar-fg,#6b6152);white-space:nowrap}' +
+    '.__tf_ctl select{font-size:13px;padding:3px 6px;border:1px solid var(--tf-line,#c9bfa8);' +
+      'border-radius:4px;background:var(--tf-btn,#fff);color:var(--tf-bar-fg,#2b3440);max-width:44vw}' +
     '.__tf_sess{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}' +
     '.__tf_play,.__tf_stop{font:13px/1.2 inherit;padding:6px 12px;border-radius:5px;' +
-      'cursor:pointer;border:1px solid #c9bfa8;background:#fff;color:#2b3440}' +
-    '.__tf_play{background:#e9e0cc;color:#2f4a63;min-width:104px;font-weight:600}' +
-    '.__tf_stop{background:#f3ece0}' +
-    '.__tf_prog{flex:1;min-width:56px;height:6px;background:#e5ddcb;border-radius:3px;overflow:hidden}' +
-    '.__tf_prog i{display:block;height:100%;width:0;background:#8b6f47}' +
-    '.__tf_now{font-size:12px;color:#7a715f;flex:1 1 100%;white-space:nowrap;' +
+      'cursor:pointer;border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff);color:var(--tf-bar-fg,#2b3440)}' +
+    '.__tf_play{background:var(--tf-accent,#e9e0cc);color:var(--tf-bar-fg,#2f4a63);min-width:104px;font-weight:600}' +
+    '.__tf_stop{background:var(--tf-btn,#f3ece0)}' +
+    '.__tf_prog{flex:1;min-width:56px;height:6px;background:var(--tf-line,#e5ddcb);border-radius:3px;overflow:hidden}' +
+    '.__tf_prog i{display:block;height:100%;width:0;background:var(--tf-fg,#8b6f47)}' +
+    '.__tf_now{font-size:12px;color:var(--tf-bar-fg,#7a715f);flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
-    '.__tf_active{background:#fdf3d8!important;box-shadow:inset 3px 0 0 #b4402f}' +
+    '.__tf_active{background:var(--tf-hl,#fdf3d8)!important;box-shadow:inset 3px 0 0 #b4402f}' +
     /* No !important here: pages with their own fixed-height body (NCE-style
        readers) must keep their layout instead of being forced into ours. */
     'body{padding-bottom:96px}';

@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +21,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -36,6 +38,31 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private static final int REQ_TREE = 1001;
     private static final String PREF = "tf_reader";
     private static final String KEY_TREE = "tree_uri";
+    private static final String KEY_THEME = "theme_idx";
+
+    /* v1.2.5: explicit reading backgrounds. Index 0 = "leave the book alone":
+       no style is injected, so every var(--tf-*, <original>) in the bridge and
+       the chapter bar falls back to the beige palette that was there before. */
+    private static final String[] THEME_NAMES = {
+            "原样（书籍配色）", "米黄 · 羊皮纸", "豆绿 · 护眼绿",
+            "淡蓝灰", "浅灰 · 中性", "深灰 · 夜读"
+    };
+    private static final String[] THEME_SHORT = {
+            "原样", "米黄", "豆绿", "蓝灰", "浅灰", "深灰"
+    };
+    private static final int[] THEME_SWATCH = {
+            0xFFFFFFFF, 0xFFF5EFE1, 0xFFE3EFDC,
+            0xFFE8EEF3, 0xFFF0F0F0, 0xFF2E2E2E
+    };
+    /* bg, fg, barBg, barFg, line, btn, accent, hl, code */
+    private static final String[][] THEME_COLORS = {
+            null,
+            {"#F5EFE1","#3A3226","#EFE7D5","#3A3226","#D8C9A8","#FBF7EC","#E4D6B4","#E9DCBC","#E8DEC6"},
+            {"#E3EFDC","#2F3A2C","#D9E8D0","#2F3A2C","#B9D0AE","#F0F6EB","#C9DFBC","#CDE3BE","#D4E5C9"},
+            {"#E8EEF3","#2C3540","#DCE6EE","#2C3540","#BCCBD8","#F4F8FB","#C9D9E8","#D2E1EE","#D8E4EE"},
+            {"#F0F0F0","#2B2B2B","#E6E6E6","#2B2B2B","#C9C9C9","#FAFAFA","#D6D6D6","#E2E2E2","#E4E4E4"},
+            {"#2E2E2E","#C9C5BC","#3A3A38","#CFCBC2","#55534E","#454541","#5A574F","#4A4740","#3B3A36"}
+    };
 
     private WebView web;
     private TextView status;
@@ -46,7 +73,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private byte[] bridgeJs;
     private String baseUrl;
     private int textZoom = 100;
-    private boolean night = false;
+    private int themeIdx = 0;
     private String indexedInfo = "未选择目录";
     private String ttsState = "";
     private long lastBackAt = 0;
@@ -74,6 +101,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         web.addJavascriptInterface(tts, "AndroidTts");
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
+        themeIdx = sp.getInt(KEY_THEME, 0);
+        if (themeIdx < 0 || themeIdx >= THEME_NAMES.length) themeIdx = 0;
+        updateStatus();
         String saved = sp.getString(KEY_TREE, null);
         Uri restored = null;
         if (saved != null) {
@@ -142,8 +172,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "A-", new View.OnClickListener() {
             public void onClick(View v) { changeZoom(-15); }
         });
-        addButton(bar, "夜间", new View.OnClickListener() {
-            public void onClick(View v) { toggleNight(); }
+        addButton(bar, "背景", new View.OnClickListener() {
+            public void onClick(View v) { showThemeDialog(); }
         });
         addButton(bar, "返回", new View.OnClickListener() {
             public void onClick(View v) { goBackOrHome(); }
@@ -195,9 +225,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             }
             @Override
             public void onPageFinished(WebView view, String url) {
-                /* Re-assert the text zoom after every navigation: some WebView
-                   builds reset per-document zoom state on load. */
+                /* Re-assert BOTH zoom and background after every navigation.
+                   The old night mode injected a <style> into the DOM but never
+                   re-applied it, so turning a page silently dropped it. */
                 view.getSettings().setTextZoom(textZoom);
+                applyTheme();
             }
         });
 
@@ -257,7 +289,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            line tells us at once whether the control fired or the page ate it. */
         status.setText("HTML阅读器 · " + indexedInfo +
                 (ttsState.length() > 0 ? " · " + ttsState : "") +
-                " · 字号 " + textZoom + "%");
+                " · 字号 " + textZoom + "% · 背景 " + THEME_SHORT[themeIdx]);
     }
 
     private void changeZoom(int delta) {
@@ -272,21 +304,93 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         updateStatus();
     }
 
-    private void toggleNight() {
-        night = !night;
-        if (night) {
-            web.evaluateJavascript(
-                "(function(){var s=document.getElementById('__tf_night');" +
-                "if(!s){s=document.createElement('style');s.id='__tf_night';" +
-                "s.textContent='html{filter:invert(1) hue-rotate(180deg)!important;" +
-                "background:#111!important}img,video,canvas,svg{" +
-                "filter:invert(1) hue-rotate(180deg)!important}';" +
-                "document.head.appendChild(s);}})()", null);
-        } else {
-            web.evaluateJavascript(
-                "(function(){var s=document.getElementById('__tf_night');" +
-                "if(s&&s.parentNode)s.parentNode.removeChild(s);})()", null);
+    /* ===================== v1.2.5 reading backgrounds ===================== */
+
+    private void showThemeDialog() {
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_single_choice, THEME_NAMES) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                TextView tv = (TextView) v;
+                GradientDrawable swatch = new GradientDrawable();
+                swatch.setColor(THEME_SWATCH[position]);
+                swatch.setStroke(1, 0xFFBDBDBD);
+                swatch.setSize(44, 44);
+                tv.setCompoundDrawablesWithIntrinsicBounds(swatch, null, null, null);
+                tv.setCompoundDrawablePadding(18);
+                tv.setPadding(18, 10, 16, 10);
+                return v;
+            }
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("阅读背景")
+                .setSingleChoiceItems(adapter, themeIdx, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        setTheme(which);
+                        d.dismiss();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void setTheme(int idx) {
+        if (idx < 0 || idx >= THEME_NAMES.length) return;
+        themeIdx = idx;
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_THEME, idx).commit();
+        applyTheme();
+        updateStatus();
+    }
+
+    private void applyTheme() {
+        if (web == null) return;
+        String css = themeCss(themeIdx);
+        if (css == null) {
+            safeJs("(function(){var s=document.getElementById('__tf_theme');" +
+                    "if(s&&s.parentNode)s.parentNode.removeChild(s);})()");
+            return;
         }
+        safeJs("(function(){var s=document.getElementById('__tf_theme');" +
+                "if(!s){s=document.createElement('style');s.id='__tf_theme';" +
+                "(document.head||document.documentElement).appendChild(s);}" +
+                "s.textContent=" + jsQuote(css) + ";})()");
+    }
+
+    /** Pure CSS, no filter() anywhere: inversion distorted colours, hit CSS
+        background images and changed the containing block of fixed bars. */
+    private static String themeCss(int idx) {
+        if (idx <= 0 || idx >= THEME_COLORS.length || THEME_COLORS[idx] == null) return null;
+        String[] c = THEME_COLORS[idx];
+        return "html{--tf-bg:" + c[0] + ";--tf-fg:" + c[1] +
+                ";--tf-bar-bg:" + c[2] + ";--tf-bar-fg:" + c[3] +
+                ";--tf-line:" + c[4] + ";--tf-btn:" + c[5] +
+                ";--tf-accent:" + c[6] + ";--tf-hl:" + c[7] + ";--tf-code:" + c[8] + "}" +
+                "html,body{background-color:var(--tf-bg)!important;color:var(--tf-fg)!important}" +
+                "body p,body div,body span,body li,body h1,body h2,body h3,body h4,body h5," +
+                "body h6,body blockquote,body td,body th,body a,body em,body strong," +
+                "body small,body b,body i,body section,body article,body main,body header," +
+                "body footer,body ul,body ol,body table,body figure,body figcaption," +
+                "body pre,body code{color:var(--tf-fg)!important}" +
+                /* Clear white container blocks that EPUBs often hard-code. Low
+                   specificity on purpose: the ID rules below and class rules in
+                   the bridge (.warn/.__tf_active) must still win. */
+                "body div,body td,body th,body section,body article,body main" +
+                "{background-color:transparent!important}" +
+                "body pre,body code,.warn{background-color:var(--tf-code)!important}" +
+                /* The progress track is a plain <div>, so the blanket clear
+                   above would wipe it out; give the bar's internals back their
+                   own colours with ID-level specificity. */
+                "#__tf_tts_bar .__tf_prog{background-color:var(--tf-line)!important}" +
+                "#__tf_tts_bar,#__tf_chapnav{background-color:var(--tf-bar-bg)!important}" +
+                "#__tf_tts_bar,#__tf_tts_bar *,#__tf_chapnav,#__tf_chapnav a" +
+                "{color:var(--tf-bar-fg)!important}" +
+                "#__tf_chapnav a.__dis{opacity:.5}";
+    }
+
+    private static String jsQuote(String s) {
+        return "'" + s.replace("\\", "\\\\").replace("'", "\\'")
+                      .replace("\r", "").replace("\n", "\\n") + "'";
     }
 
     private byte[] readAsset(String name) {

@@ -67,7 +67,7 @@ public class FormatConverter {
 
     /* ===================== shared page shell ===================== */
 
-    /** The reading shell: neutral, responsive, dark-mode aware, TTS-friendly. */
+    /** The reading shell: neutral, responsive, theme-variable aware, TTS-friendly. */
     private static final String SHELL_CSS =
         "html{-webkit-text-size-adjust:100%}" +
         "body{margin:0;padding:20px 18px 96px;max-width:46em;margin:0 auto;" +
@@ -87,15 +87,10 @@ public class FormatConverter {
         ".toolist a:active{background:#f0ebe0}" +
         ".toolist .idx{color:#a4977c;font-size:.86em;margin-right:.5em}" +
         ".warn{background:#fdf3d8;border:1px solid #e0cf9e;border-radius:6px;" +
-        "padding:.8em 1em;margin:1em 0;color:#6b5a2f;font-size:.94em}" +
-        "@media (prefers-color-scheme:dark){" +
-        "body{background:#1b1a17;color:#e2ddd2}" +
-        ".meta{color:#9a917f;border-bottom-color:#3a372f}" +
-        ".toolist a{color:#8fb3cc;border-bottom-color:#33302a}" +
-        ".toolist a:active{background:#252320}" +
-        ".warn{background:#332c1c;border-color:#5c4d2a;color:#d9c894}" +
-        "blockquote{border-left-color:#5a5240;color:#a8a091}" +
-        "hr{border-top-color:#3a372f}}";
+        "padding:.8em 1em;margin:1em 0;color:#6b5a2f;font-size:.94em}";
+        /* v1.2.5: deliberately no prefers-color-scheme media query. The App
+           owns the reading background now; an automatic system-dark override
+           would silently fight the chosen theme (especially "原样"). */
 
     /**
      * Chapter bar for EPUB chapter pages. It sits at the TOP on purpose: the
@@ -106,13 +101,13 @@ public class FormatConverter {
      */
     private static final String CHAPNAV_CSS =
         "#__tf_chapnav{position:fixed;left:0;right:0;top:0;z-index:2147483000;" +
-        "display:flex;gap:1px;background:#d6cbb2;border-bottom:1px solid #bdb096;" +
+        "display:flex;gap:1px;background:var(--tf-line,#d6cbb2);border-bottom:1px solid var(--tf-line,#bdb096);" +
         "font:15px/1.25 system-ui,-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;" +
         "box-shadow:0 2px 9px rgba(0,0,0,.12);padding-top:env(safe-area-inset-top)}" +
         "#__tf_chapnav a{flex:1;min-width:0;text-align:center;padding:12px 3px;" +
-        "color:#33485e;text-decoration:none;background:#faf7ef;" +
+        "color:var(--tf-bar-fg,#33485e);text-decoration:none;background:var(--tf-bar-bg,#faf7ef);" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-        "#__tf_chapnav a:active{background:#e6d9b8}" +
+        "#__tf_chapnav a:active{background:var(--tf-accent,#e6d9b8)}" +
         "#__tf_chapnav a.__dis{color:#a99f8b;pointer-events:none}" +
         "html{scroll-padding-top:58px}body{padding-top:58px!important}";
 
