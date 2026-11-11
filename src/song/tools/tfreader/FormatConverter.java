@@ -6,9 +6,9 @@ import android.net.Uri;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserFactory;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -498,9 +498,9 @@ public class FormatConverter {
             String real = zips.firstPresent(c, abs);
             if (real == null) continue;
             info.paths.add(real);
-            String label = titles.get(abs);
-            if (label == null) label = titles.get(real);
-            if (label != null) info.titles.put(real, label.trim());
+            String label = cleanLabel(titles.get(abs));
+            if (label == null) label = cleanLabel(titles.get(real));
+            if (label != null) info.titles.put(real, label);
         }
         if (info.paths.isEmpty()) {
             info.warning = "章节文件都在容器里找不到，这本书可能已损坏，或章节路径写法特殊。";
@@ -523,12 +523,12 @@ public class FormatConverter {
         int shown = 0;
         for (int i = 0; i < info.paths.size() && shown < MAX_CHAPTERS; i++) {
             String real = info.paths.get(i);
-            String label = info.titles.get(real);
-            if (label == null || label.trim().length() == 0) label = "第 " + (shown + 1) + " 章";
+            String label = cleanLabel(info.titles.get(real));
+            if (label == null) label = "第 " + (shown + 1) + " 章";
             String src = "/" + c.mount + "/" + real;
             body.append("<a href=\"").append(escapeHtml(encodeUrl(src))).append("\">")
                 .append("<span class=\"idx\">").append(shown + 1).append("</span>")
-                .append(escapeHtml(label.trim()))
+                .append(escapeHtml(label))
                 .append("</a>");
             shown++;
         }
@@ -689,22 +689,72 @@ public class FormatConverter {
         }
     }
 
-    /** Best-effort chapter label from the first heading/title inside a chapter file. */
+    /** Best-effort chapter label from the first <title> in a chapter file.
+        Everything now happens on ONE decoded String. The old version found the
+        tag using character indices but sliced the original byte[] with them,
+        cutting through UTF-8 sequences and emitting U+FFFD ("black box ?"). */
     private static String firstHeading(byte[] data) {
         if (data == null) return null;
-        int n = Math.min(data.length, 8192);
-        String s = new String(data, 0, n).toLowerCase(Locale.US);
-        int t = s.indexOf("<title");
+        byte[] probe = data;
+        if (data.length > 32768) {
+            probe = new byte[32768];
+            System.arraycopy(data, 0, probe, 0, 32768);
+        }
+        String s = decodeXml(probe);
+        int n = Math.min(s.length(), 8192);
+        String low = s.substring(0, n).toLowerCase(Locale.US);
+        int t = low.indexOf("<title");
         if (t < 0) return null;
-        int gt = s.indexOf('>', t);
+        int gt = low.indexOf('>', t);
         if (gt < 0) return null;
-        int end = s.indexOf("</title", gt);
+        int end = low.indexOf("</title", gt);
         if (end <= gt + 1 || end - gt > 300) return null;
-        return new String(data, gt + 1, Math.min(end - gt - 1, 200)).trim()
-                .replaceAll("<[^>]+>", "").trim();
+        String label = s.substring(gt + 1, Math.min(end, n));
+        return cleanLabel(label.replaceAll("<[^>]+>", " "));
     }
 
-    /** Parse an NCX navMap into href -> label. */
+    /**
+     * Last line of defence before a label reaches the TOC page. Drop characters
+     * a phone font cannot draw (U+FFFD, private-use area, lone surrogates,
+     * control chars) so a book can never show a boxed "?" again. Well-formed
+     * surrogate pairs (rare CJK characters, emoji) are kept.
+     */
+    static String cleanLabel(String s) {
+        if (s == null) return null;
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\uFFFD' || c == 0) continue;
+            if (c == '\u00A0' || Character.isISOControl(c)) { b.append(' '); continue; }
+            if (c >= '\uE000' && c <= '\uF8FF') continue;
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    b.append(c).append(s.charAt(++i));
+                }
+                continue;
+            }
+            if (Character.isLowSurrogate(c)) continue;
+            b.append(c);
+        }
+        String r = b.toString()
+                .replace("&nbsp;", " ").replace("&amp;", "&")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'")
+                .replaceAll("\\s+", " ").trim();
+        if (r.length() > 120) r = r.substring(0, 120).trim();
+        return r.length() == 0 ? null : r;
+    }
+
+    private static final class NcxState {
+        String src;
+        final StringBuilder label = new StringBuilder();
+    }
+
+    /** Parse an NCX navMap into href -> label.
+        Every real EPUB2 NCX puts <navLabel><text> BEFORE <content src>, and
+        navPoints can nest. The old flat parser cleared the label when it saw
+        <content>, which erased every single title and forced the (broken)
+        firstHeading fallback. One state per open navPoint fixes both. */
     private void readNcxTitles(ZipIndex.Container c, String path, String baseDir,
                                Map<String, String> titles) {
         if (path == null) return;
@@ -712,38 +762,40 @@ public class FormatConverter {
         if (xml == null) return;
         XmlPullParser p = newParser(xml);
         if (p == null) return;
-        String curSrc = null;
-        StringBuilder label = new StringBuilder();
+        ArrayList<NcxState> stack = new ArrayList<NcxState>();
         boolean inText = false;
         String ncxDir = path.lastIndexOf('/') >= 0
                 ? path.substring(0, path.lastIndexOf('/') + 1) : baseDir;
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
-                String nm = localName(p.getName());
+                String nm = (ev == XmlPullParser.START_TAG || ev == XmlPullParser.END_TAG)
+                        ? localName(p.getName()) : null;
                 if (ev == XmlPullParser.START_TAG) {
-                    if ("content".equals(nm)) {
-                        curSrc = attr(p, "src");
-                        label.setLength(0);
+                    if ("navPoint".equals(nm)) {
+                        stack.add(new NcxState());
+                    } else if ("content".equals(nm) && !stack.isEmpty()) {
+                        stack.get(stack.size() - 1).src = attr(p, "src");
                     } else if ("text".equals(nm)) {
                         inText = true;
                     }
                 } else if (ev == XmlPullParser.TEXT) {
-                    if (inText && label.length() < 200) label.append(p.getText());
+                    if (inText && !stack.isEmpty()) {
+                        NcxState st = stack.get(stack.size() - 1);
+                        if (st.label.length() < 200) st.label.append(p.getText());
+                    }
                 } else if (ev == XmlPullParser.END_TAG) {
                     if ("text".equals(nm)) {
                         inText = false;
-                    } else if ("navPoint".equals(nm)) {
-                        if (curSrc != null) {
-                            String key = stripFragment(curSrc);
-                            String abs = resolveWithin(ncxDir, key);
-                            if (abs != null && label.toString().trim().length() > 0
-                                && !titles.containsKey(abs)) {
-                                titles.put(abs, label.toString().trim());
+                    } else if ("navPoint".equals(nm) && !stack.isEmpty()) {
+                        NcxState st = stack.remove(stack.size() - 1);
+                        if (st.src != null) {
+                            String abs = resolveWithin(ncxDir, stripFragment(st.src));
+                            String label = cleanLabel(st.label.toString());
+                            if (abs != null && label != null && !titles.containsKey(abs)) {
+                                titles.put(abs, label);
                             }
                         }
-                        curSrc = null;
-                        label.setLength(0);
                     }
                 }
                 ev = p.next();
@@ -775,9 +827,9 @@ public class FormatConverter {
                 } else if (ev == XmlPullParser.END_TAG && "a".equals(nm)) {
                     if (curHref != null) {
                         String abs = resolveWithin(navDir, curHref);
-                        if (abs != null && label.toString().trim().length() > 0
-                            && !titles.containsKey(abs)) {
-                            titles.put(abs, label.toString().trim());
+                        String text = cleanLabel(label.toString());
+                        if (abs != null && text != null && !titles.containsKey(abs)) {
+                            titles.put(abs, text);
                         }
                     }
                     curHref = null;
@@ -818,13 +870,73 @@ public class FormatConverter {
         return i >= 0 ? s.substring(i + 1) : s;
     }
 
+    /**
+     * Decode XML once (BOM + encoding= declaration) and hand a Reader to the
+     * pull parser. Feeding raw bytes with a hard-coded "UTF-8" silently made
+     * U+FFFD out of GBK/UTF-16 metadata, and any later code that mixed
+     * character indices with byte offsets cut right through multi-byte
+     * sequences. Working with one String removes that whole class of bug.
+     */
+    private static String decodeXml(byte[] data) {
+        if (data == null) return "";
+        int off = 0;
+        String enc = null;
+        if (data.length >= 3 && (data[0] & 0xFF) == 0xEF
+                && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) {
+            off = 3; enc = "UTF-8";
+        } else if (data.length >= 2 && (data[0] & 0xFF) == 0xFF
+                && (data[1] & 0xFF) == 0xFE) {
+            off = 2; enc = "UTF-16LE";
+        } else if (data.length >= 2 && (data[0] & 0xFF) == 0xFE
+                && (data[1] & 0xFF) == 0xFF) {
+            off = 2; enc = "UTF-16BE";
+        }
+        if (enc == null) {
+            int n = Math.min(data.length - off, 200);
+            if (n > 0) {
+                String head = new String(data, off, n).toLowerCase(Locale.US);
+                int e = head.indexOf("encoding");
+                if (e >= 0) {
+                    int eq = head.indexOf('=', e);
+                    if (eq >= 0) {
+                        int a = eq + 1;
+                        while (a < head.length() && Character.isWhitespace(head.charAt(a))) a++;
+                        if (a < head.length()) {
+                            char q = head.charAt(a);
+                            if (q == '"' || q == '\'') {
+                                int b = head.indexOf(q, a + 1);
+                                if (b > a) enc = xmlCharset(head.substring(a + 1, b));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            return new String(data, off, data.length - off, enc == null ? "UTF-8" : enc);
+        } catch (Exception e) {
+            return new String(data, off, data.length - off);
+        }
+    }
+
+    private static String xmlCharset(String s) {
+        String t = s.trim().toLowerCase(Locale.US).replace('_', '-');
+        if (t.equals("utf-8") || t.equals("utf8")) return "UTF-8";
+        if (t.equals("gbk") || t.equals("gb2312") || t.equals("gb18030")) return "GB18030";
+        if (t.equals("big5") || t.equals("big-5")) return "Big5";
+        if (t.equals("utf-16le") || t.equals("utf-16")) return "UTF-16LE";
+        if (t.equals("utf-16be")) return "UTF-16BE";
+        if (t.equals("iso-8859-1") || t.equals("latin1")) return "ISO-8859-1";
+        return null;
+    }
+
     private static XmlPullParser newParser(byte[] data) {
         if (data == null) return null;
         try {
             XmlPullParserFactory f = XmlPullParserFactory.newInstance();
             f.setNamespaceAware(false);
             XmlPullParser p = f.newPullParser();
-            p.setInput(new ByteArrayInputStream(data), "UTF-8");
+            p.setInput(new StringReader(decodeXml(data)));
             return p;
         } catch (Exception e) {
             return null;
