@@ -20,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.ValueCallback;
 import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -66,6 +67,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private WebView web;
     private TextView status;
+    /* v1.2.7: pages with their own player get the three read buttons greyed
+       out instead of two competing sets of playback controls. */
+    private Button btnRead, btnEn, btnStop;
+    private boolean selfPlayerPage = false;
     private SafIndex index;
     private ZipIndex zips;
     private LocalHttpServer server;
@@ -157,14 +162,23 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "目录", new View.OnClickListener() {
             public void onClick(View v) { showChapterList(); }
         });
-        addButton(bar, "朗读", new View.OnClickListener() {
-            public void onClick(View v) { safeJs("window.__tfReadAll&&window.__tfReadAll()"); }
+        btnRead = addButton(bar, "朗读", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (selfPlayerPage) { showSelfPlayerHint(); return; }
+                safeJs("window.__tfReadAll&&window.__tfReadAll()");
+            }
         });
-        addButton(bar, "EN", new View.OnClickListener() {
-            public void onClick(View v) { safeJs("window.__tfStart&&window.__tfStart('en')"); }
+        btnEn = addButton(bar, "EN", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (selfPlayerPage) { showSelfPlayerHint(); return; }
+                safeJs("window.__tfStart&&window.__tfStart('en')");
+            }
         });
-        addButton(bar, "停止", new View.OnClickListener() {
-            public void onClick(View v) { stopReading(); }
+        btnStop = addButton(bar, "停止", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (selfPlayerPage) { showSelfPlayerHint(); return; }
+                stopReading();
+            }
         });
         addButton(bar, "A+", new View.OnClickListener() {
             public void onClick(View v) { changeZoom(15); }
@@ -222,6 +236,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 /* Leaving a page must never leave audio playing behind. */
                 if (tts != null) tts.stopAll();
+                applySelfPlayerUi(false);
             }
             @Override
             public void onPageFinished(WebView view, String url) {
@@ -230,6 +245,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                    re-applied it, so turning a page silently dropped it. */
                 view.getSettings().setTextZoom(textZoom);
                 applyTheme();
+                detectSelfPlayer(view);
             }
         });
 
@@ -248,7 +264,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         return true;
     }
 
-    private void addButton(LinearLayout bar, String label, View.OnClickListener l) {
+    private Button addButton(LinearLayout bar, String label, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
@@ -261,6 +277,41 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(4, 2, 4, 6);
         bar.addView(b, lp);
+        return b;
+    }
+
+    private void showSelfPlayerHint() {
+        Toast.makeText(this, "本页自带播放与调速控件，无需 App 朗读", Toast.LENGTH_SHORT).show();
+    }
+
+    private void applySelfPlayerUi(boolean own) {
+        selfPlayerPage = own;
+        float a = own ? 0.4f : 1.0f;
+        if (btnRead != null) btnRead.setAlpha(a);
+        if (btnEn != null) btnEn.setAlpha(a);
+        if (btnStop != null) btnStop.setAlpha(a);
+    }
+
+    /** A page that ships its own <audio> + speed control (or declares the
+        <meta name="tf-reader" content="self-player"> opt-out) must not show
+        two sets of playback controls. Grey out the three native read buttons
+        and explain on tap instead of silently doing nothing. */
+    private void detectSelfPlayer(WebView view) {
+        String js = "(function(){" +
+                "if(document.querySelector('meta[name=\"tf-reader\"][content=\"self-player\"]'))return '1';" +
+                "if(document.querySelector('audio')&&document.querySelector(" +
+                "'#speedSelect,.speed-select,select[name*=\"speed\"],select[name*=\"rate\"],[data-tf-rate]'))return '1';" +
+                "return '0';})()";
+        try {
+            view.evaluateJavascript(js, new ValueCallback<String>() {
+                @Override public void onReceiveValue(String value) {
+                    final boolean own = value != null && value.indexOf('1') >= 0;
+                    runOnUiThread(new Runnable() {
+                        public void run() { applySelfPlayerUi(own); }
+                    });
+                }
+            });
+        } catch (Exception ignored) {}
     }
 
     private void safeJs(String js) {

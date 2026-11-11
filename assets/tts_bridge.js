@@ -539,7 +539,17 @@
   /* Only a bar that actually rendered counts. A page may reference blog-tts.js
      that 404s on the TF card; in that case we must still provide our own bar. */
   function pageHasOwnTts() {
-    return document.querySelector('.tts-bar, .tts-btn-group, #__tf_tts_bar') !== null;
+    if (document.querySelector('.tts-bar, .tts-btn-group, #__tf_tts_bar') !== null) return true;
+    /* Generic fallback for pages that did not declare the meta opt-out: a
+       complete built-in player means BOTH an <audio> element and a speed
+       control (e.g. NCE's #speedSelect). Requiring BOTH avoids false
+       positives on blog posts that merely embed one reading-audio clip.
+       Keep these selectors CSS2/3-safe: the attribute-selector `i` flag is
+       unsupported on old WebViews and would throw SyntaxError out of boot(). */
+    if (!document.querySelector('audio')) return false;
+    return document.querySelector(
+      '#speedSelect, .speed-select, select[name*="speed"], select[name*="rate"], [data-tf-rate]'
+    ) !== null;
   }
   function optItems(names) {
     var s = '';

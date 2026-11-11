@@ -31,6 +31,9 @@ public class LocalHttpServer {
     private static final byte[] BRIDGE_TAG =
             "<script src=\"/__tts_bridge.js\"></script>".getBytes();
 
+    /** Empty tag for pages that explicitly ship their own player. */
+    private static final byte[] NO_TAG = new byte[0];
+
     /**
      * v1.2.4: EPUB chapter pages are raw XHTML from the book, and most of them
      * have no viewport meta at all. Those were the pages where A+/A- looked
@@ -439,12 +442,41 @@ public class LocalHttpServer {
             }
         }
         if (insert < 0) insert = 0;
-        byte[] tag = hasViewportMeta(html) ? BRIDGE_TAG : concat(FIT_TAG, BRIDGE_TAG);
+        byte[] tag;
+        if (hasSelfPlayer(html)) {
+            /* The page declares its own <audio> player + speed control. Never
+               serve a second TTS bar. Still give a viewport baseline to pages
+               that lack one, because text zoom depends on it (v1.2.4). */
+            tag = hasViewportMeta(html) ? NO_TAG : FIT_TAG;
+        } else {
+            tag = hasViewportMeta(html) ? BRIDGE_TAG : concat(FIT_TAG, BRIDGE_TAG);
+        }
         byte[] out = new byte[html.length + tag.length];
         System.arraycopy(html, 0, out, 0, insert);
         System.arraycopy(tag, 0, out, insert, tag.length);
         System.arraycopy(html, insert, out, insert + tag.length, html.length - insert);
         return out;
+    }
+
+    /** Explicit opt-out declared in the page head:
+        <meta name="tf-reader" content="self-player" />
+        Checked here, at response-building time, so the bridge script is never
+        even served for such pages. JS-level detection is only a fallback. */
+    private static boolean hasSelfPlayer(byte[] html) {
+        int n = Math.min(html.length, 8192);
+        String head = new String(html, 0, n).toLowerCase(Locale.US);
+        int p = 0;
+        /* Only real <meta> tags count, and the opt-out name and value must be
+           inside the SAME tag. A bare keyword match would let body text or a
+           script accidentally disable the reader. */
+        while ((p = head.indexOf("<meta", p)) >= 0) {
+            int e = head.indexOf('>', p);
+            if (e < 0) e = head.length();
+            String tagText = head.substring(p, e);
+            if (tagText.contains("tf-reader") && tagText.contains("self-player")) return true;
+            p = e + 1;
+        }
+        return false;
     }
 
     /** Count only real <meta ... viewport ...> tags, not the word in a script. */
