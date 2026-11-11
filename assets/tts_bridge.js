@@ -619,6 +619,29 @@
     bar.innerHTML = html;
     document.body.appendChild(bar);
 
+    /* v1.2.8: the chapter bar (#__tf_chapnav) now sits at the bottom too. To keep
+       both bars visible we stack the TTS bar directly above it: lift the TTS bar
+       by the chapter bar's height and grow the body's bottom padding to clear both.
+       This only matters on EPUB chapter pages (which carry the chapter bar); plain
+       HTML/DOCX/MD pages have no chapter bar, so the TTS bar stays at bottom:0. */
+    (function stackWithChapnav() {
+      var chap = document.getElementById('__tf_chapnav');
+      if (!chap) return;
+      var chH = chap.offsetHeight || 58;
+      bar.style.bottom = chH + 'px';
+      var barH = bar.offsetHeight || 96;
+      document.body.style.paddingBottom = (chH + barH) + 'px';
+    })();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        var chap = document.getElementById('__tf_chapnav');
+        if (!chap) return;
+        var chH = chap.offsetHeight || 58;
+        bar.style.bottom = chH + 'px';
+        document.body.style.paddingBottom = (chH + (bar.offsetHeight || 96)) + 'px';
+      });
+    }
+
     var speedSel = bar.querySelector('#__tf_speed');
     speedSel.addEventListener('change', function () {
       setRate(parseInt(speedSel.value, 10));

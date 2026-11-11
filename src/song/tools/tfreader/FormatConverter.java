@@ -92,24 +92,26 @@ public class FormatConverter {
            owns the reading background now; an automatic system-dark override
            would silently fight the chosen theme (especially "原样"). */
 
-    /**
-     * Chapter bar for EPUB chapter pages. It sits at the TOP on purpose: the
-     * injected TTS bar is fixed at the bottom with a higher z-index, so a bottom
-     * chapter bar would be covered as soon as reading aloud starts. We must also
-     * leave the bridge's own body padding-bottom untouched, or the TTS bar would
-     * cover the last lines of the chapter.
-     */
+    /* v1.2.8: the chapter bar now lives at the BOTTOM (thumb reach). The
+       injected TTS bar is also fixed at the bottom with a higher z-index. To keep
+       both visible we STACK them: the chapter bar stays at bottom:0, and
+       tts_bridge.js shifts the TTS bar up by the chapter bar's height when it
+       appears, growing the body's bottom padding to clear both.
+       No !important here: this style is injected just before </body>, so it is
+       later in source order than SHELL_CSS (bottom:96px) and wins the cascade on
+       its own; the bridge then overrides with an inline sum once the TTS bar
+       exists. */
     private static final String CHAPNAV_CSS =
-        "#__tf_chapnav{position:fixed;left:0;right:0;top:0;z-index:2147483000;" +
-        "display:flex;gap:1px;background:var(--tf-line,#d6cbb2);border-bottom:1px solid var(--tf-line,#bdb096);" +
+        "#__tf_chapnav{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;" +
+        "display:flex;gap:1px;background:var(--tf-line,#d6cbb2);border-top:1px solid var(--tf-line,#bdb096);" +
         "font:15px/1.25 system-ui,-apple-system,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;" +
-        "box-shadow:0 2px 9px rgba(0,0,0,.12);padding-top:env(safe-area-inset-top)}" +
+        "box-shadow:0 -2px 9px rgba(0,0,0,.12);padding-bottom:env(safe-area-inset-bottom)}" +
         "#__tf_chapnav a{flex:1;min-width:0;text-align:center;padding:12px 3px;" +
         "color:var(--tf-bar-fg,#33485e);text-decoration:none;background:var(--tf-bar-bg,#faf7ef);" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
         "#__tf_chapnav a:active{background:var(--tf-accent,#e6d9b8)}" +
         "#__tf_chapnav a.__dis{color:#a99f8b;pointer-events:none}" +
-        "html{scroll-padding-top:58px}body{padding-top:58px!important}";
+        "html{scroll-padding-bottom:58px}body{padding-bottom:58px}";
 
     private static String escapeHtml(String s) {
         if (s == null) return "";
