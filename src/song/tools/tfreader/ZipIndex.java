@@ -451,8 +451,13 @@ public class ZipIndex {
         return null;
     }
 
-    /** True for an EPUB that declares META-INF/encryption.xml (i.e. DRM/obfuscated). */
-    public synchronized boolean isDrmEpub(Container c) {
+    /**
+     * Only reports that encryption.xml EXISTS. It does NOT mean the content is
+     * encrypted: Adobe font obfuscation uses the same file for .ttf fonts only.
+     * Do not use this to block a book -- FormatConverter.contentEncrypted() parses
+     * the CipherReference targets and is the authoritative check.
+     */
+    public synchronized boolean hasEncryptionXml(Container c) {
         return hasEntry(c, "META-INF/encryption.xml");
     }
 

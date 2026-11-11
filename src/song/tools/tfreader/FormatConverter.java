@@ -432,10 +432,55 @@ public class FormatConverter {
         return info;
     }
 
+    /**
+     * Only refuse a book when its CONTENT is actually encrypted. Many EPUBs ship
+     * META-INF/encryption.xml for Adobe font obfuscation (#RC) alone: it lists a
+     * couple of .ttf fonts while every XHTML chapter stays plain. Treating the
+     * mere presence of that file as DRM blocked perfectly readable books that
+     * every other reader opens. A non-font CipherReference means real protection.
+     */
+    private boolean contentEncrypted(ZipIndex.Container c) {
+        String enc = zips.firstPresent(c, "META-INF/encryption.xml");
+        if (enc == null) return false;                 // nothing declared
+        byte[] xml = zips.readEntry(c, enc);
+        if (xml == null) return true;                  // declared but unreadable: conservative
+        XmlPullParser p = newParser(xml);
+        if (p == null) return true;
+        try {
+            int ev = p.getEventType();
+            while (ev != XmlPullParser.END_DOCUMENT) {
+                if (ev == XmlPullParser.START_TAG
+                        && "CipherReference".equals(localName(p.getName()))) {
+                    for (int i = 0; i < p.getAttributeCount(); i++) {
+                        String an = localName(p.getAttributeName(i));
+                        if (an == null || !an.equalsIgnoreCase("uri")) continue;
+                        String uri = p.getAttributeValue(i);
+                        if (uri != null && uri.length() > 0 && !isFontPath(uri)) return true;
+                    }
+                }
+                ev = p.next();
+            }
+            return false;   // no references, or font obfuscation only -> readable
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Adobe/IDPF font obfuscation targets font files only; text stays plain. */
+    private static boolean isFontPath(String u) {
+        String lc = u.toLowerCase(Locale.US);
+        int cut = lc.length();
+        int h = lc.indexOf('#'); if (h >= 0) cut = h;
+        int q = lc.indexOf('?'); if (q >= 0 && q < cut) cut = q;
+        String path = lc.substring(0, cut);
+        return path.endsWith(".ttf") || path.endsWith(".otf") || path.endsWith(".ttc")
+            || path.endsWith(".woff") || path.endsWith(".woff2") || path.endsWith(".eot");
+    }
+
     private EpubInfo buildEpubInfo(ZipIndex.Container c) {
         EpubInfo info = new EpubInfo(c);
-        if (zips.isDrmEpub(c)) {
-            info.warning = "这本书带有 DRM 加密保护（META-INF/encryption.xml），本阅读器无法解密，因此看不到正文。请选用无 DRM 的版本。";
+        if (contentEncrypted(c)) {
+            info.warning = "这本书的正文带有加密保护（encryption.xml 中声明了非字体资源），本阅读器无法解密，因此看不到正文。请选用无 DRM 的版本。";
             return info;
         }
         String opfPath = epubOpfPath(c);
