@@ -159,8 +159,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
+        /* v1.2.4: A+/A- IS WebSettings.setTextZoom(). On a page without a
+           viewport meta, wide viewport + overview mode lay the page out at a
+           desktop ~980 CSS px and scale the whole thing down to fit; in that
+           mode setTextZoom() is silently ignored (documented Android WebView
+           behaviour). Most EPUB chapters have no viewport meta at all, which
+           is why A+/A- appeared dead on real books while it worked on our own
+           converted Word/TXT pages (those do have a viewport meta).
+           Render every page at the WebView's device width at scale 1, so text
+           zoom is the one and only zoom in play. */
+        s.setLoadWithOverviewMode(false);
+        s.setUseWideViewPort(false);
         s.setSupportZoom(true);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
@@ -183,6 +192,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 /* Leaving a page must never leave audio playing behind. */
                 if (tts != null) tts.stopAll();
+            }
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                /* Re-assert the text zoom after every navigation: some WebView
+                   builds reset per-document zoom state on load. */
+                view.getSettings().setTextZoom(textZoom);
             }
         });
 
@@ -238,8 +253,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void updateStatus() {
         if (status == null) return;
+        /* Show the zoom value: if A+/A- ever fails again on a real book this
+           line tells us at once whether the control fired or the page ate it. */
         status.setText("HTML阅读器 · " + indexedInfo +
-                (ttsState.length() > 0 ? " · " + ttsState : ""));
+                (ttsState.length() > 0 ? " · " + ttsState : "") +
+                " · 字号 " + textZoom + "%");
     }
 
     private void changeZoom(int delta) {
@@ -251,6 +269,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (next == textZoom) return;
         textZoom = next;
         web.getSettings().setTextZoom(textZoom);
+        updateStatus();
     }
 
     private void toggleNight() {

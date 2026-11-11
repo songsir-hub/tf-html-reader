@@ -31,6 +31,20 @@ public class LocalHttpServer {
     private static final byte[] BRIDGE_TAG =
             "<script src=\"/__tts_bridge.js\"></script>".getBytes();
 
+    /**
+     * v1.2.4: EPUB chapter pages are raw XHTML from the book, and most of them
+     * have no viewport meta at all. Those were the pages where A+/A- looked
+     * dead. Give them the same conditions our own converted pages already have
+     * (device-width viewport + no automatic font boosting). Keeping images
+     * inside the screen also matters once pages render at device width.
+     * Injected BEFORE the page's own <link> stylesheets so author CSS still
+     * wins on equal specificity - this is deliberately a gentle baseline.
+     */
+    private static final byte[] FIT_TAG =
+            ("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+             "<style id=\"__tf_fit\">html{-webkit-text-size-adjust:100%}" +
+             "img{max-width:100%;height:auto}</style>").getBytes();
+
     private final ContentResolver cr;
     private final SafIndex index;
     private final ZipIndex zips;
@@ -425,11 +439,33 @@ public class LocalHttpServer {
             }
         }
         if (insert < 0) insert = 0;
-        byte[] out = new byte[html.length + BRIDGE_TAG.length];
+        byte[] tag = hasViewportMeta(html) ? BRIDGE_TAG : concat(FIT_TAG, BRIDGE_TAG);
+        byte[] out = new byte[html.length + tag.length];
         System.arraycopy(html, 0, out, 0, insert);
-        System.arraycopy(BRIDGE_TAG, 0, out, insert, BRIDGE_TAG.length);
-        System.arraycopy(html, insert, out, insert + BRIDGE_TAG.length, html.length - insert);
+        System.arraycopy(tag, 0, out, insert, tag.length);
+        System.arraycopy(html, insert, out, insert + tag.length, html.length - insert);
         return out;
+    }
+
+    /** Count only real <meta ... viewport ...> tags, not the word in a script. */
+    private static boolean hasViewportMeta(byte[] html) {
+        int n = Math.min(html.length, 8192);
+        String head = new String(html, 0, n).toLowerCase(Locale.US);
+        int p = 0;
+        while ((p = head.indexOf("<meta", p)) >= 0) {
+            int e = head.indexOf('>', p);
+            if (e < 0) e = head.length();
+            if (head.substring(p, e).contains("viewport")) return true;
+            p = e + 1;
+        }
+        return false;
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] r = new byte[a.length + b.length];
+        System.arraycopy(a, 0, r, 0, a.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
     }
 
     private static char lower(byte b) {
