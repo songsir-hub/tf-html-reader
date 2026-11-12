@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -40,6 +41,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private static final String PREF = "tf_reader";
     private static final String KEY_TREE = "tree_uri";
     private static final String KEY_THEME = "theme_idx";
+    /* v1.2.9: authority of the platform external-storage DocumentsProvider.
+       Used only to give ACTION_OPEN_DOCUMENT_TREE a grantable starting folder. */
+    private static final String EXT_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
 
     /* v1.2.5: explicit reading backgrounds. Index 0 = "leave the book alone":
        no style is injected, so every var(--tf-*, <original>) in the bridge and
@@ -82,6 +86,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private String indexedInfo = "未选择目录";
     private String ttsState = "";
     private long lastBackAt = 0;
+    /* v1.2.9: true once a persisted tree permission is actually in hand. */
+    private boolean treeGranted = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -117,8 +123,16 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 if (p.getUri().equals(candidate) && p.isReadPermission()) { restored = candidate; break; }
             }
         }
-        if (restored != null) loadTree(restored, false);
-        else pickFolder();
+        /* v1.2.9: never drop a first-time user straight into the picker at the
+           volume root -- Android 11+ refuses that grant and ColorOS greets them
+           with "无法使用此文件夹" plus a disabled confirm button. Show our own
+           one-line rule first, then open the picker inside a real folder. */
+        if (restored != null) {
+            treeGranted = true;
+            loadTree(restored, false);
+        } else {
+            showFirstRunGuide();
+        }
     }
 
     /** Service Worker caches stale TF-card files and is unnecessary for a purely local site. */
@@ -157,7 +171,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addButton(bar, "选目录", new View.OnClickListener() {
-            public void onClick(View v) { pickFolder(); }
+            public void onClick(View v) {
+                /* Keep the same guidance if the user dismissed the first-run
+                   dialog and later presses 选目录 by hand. */
+                if (treeGranted) pickFolder(); else showFirstRunGuide();
+            }
         });
         addButton(bar, "目录", new View.OnClickListener() {
             public void onClick(View v) { showChapterList(); }
@@ -462,6 +480,31 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }
     }
 
+    /* v1.2.9: the picker belongs to the system, so its privacy warning cannot
+       be removed from the app. What we CAN do is (a) state the one rule before
+       the picker ever appears, and (b) open the picker inside a grantable
+       folder instead of at the volume root. */
+    private void showFirstRunGuide() {
+        new AlertDialog.Builder(this)
+                .setTitle("选择读物文件夹")
+                .setMessage("请指定一个存放读物的文件夹，App 会把它当作书库。\n\n"
+                        + "在接下来的系统窗口里，请【进入一个具体文件夹】"
+                        + "（如 Books、阅读、TF 卡里的书库）再点「使用此文件夹」。\n"
+                        + "不要停在「内部存储」根目录或 Download。\n\n"
+                        + "读物在 TF 卡上：点左上角 ☰ 切换到 SD 卡，同样进入卡内某个文件夹。")
+                .setCancelable(false)
+                .setPositiveButton("选择文件夹", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) { pickFolder(); }
+                })
+                .setNegativeButton("稍后", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        indexedInfo = "未选择目录 · 点「选目录」";
+                        updateStatus();
+                    }
+                })
+                .show();
+    }
+
     private void pickFolder() {
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -469,23 +512,65 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                     | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
             i.putExtra("android.content.extra.SHOW_ADVANCED", true);
+            /* API 26+: DocumentsUI treats EXTRA_INITIAL_URI as its starting
+               location. "primary:Documents" is a real folder that Android 11+
+               is willing to grant, so the root-level warning card never shows.
+               ROMs that ignore the hint just keep the old behaviour. */
+            if (Build.VERSION.SDK_INT >= 26) {
+                try {
+                    Uri start = DocumentsContract.buildDocumentUriUsingTree(
+                            DocumentsContract.buildTreeDocumentUri(
+                                    EXT_STORAGE_AUTHORITY, "primary:Documents"),
+                            "primary:Documents");
+                    i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, start);
+                } catch (Throwable ignored) {}
+            }
             startActivityForResult(i, REQ_TREE);
         } catch (Exception e) {
             toast("无法打开系统文件选择器：" + e.getMessage());
         }
     }
 
+    /** Android 11+ forbids granting a volume root and the Download folder.
+        A few ROMs let the user pick them anyway and then fail silently; catch
+        that here so the outcome is explained instead of looking like a crash. */
+    private boolean isBlockedRoot(Uri tree) {
+        try {
+            String id = DocumentsContract.getTreeDocumentId(tree);
+            if (id == null) return false;
+            String s = id.toLowerCase(java.util.Locale.ROOT);
+            return s.endsWith(":") || s.endsWith(":download");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_TREE || resultCode != RESULT_OK || data == null) return;
+        if (requestCode != REQ_TREE) return;
+        if (resultCode != RESULT_OK || data == null) {
+            /* Cancelled: never loop the picker. Leave a visible way back. */
+            if (!treeGranted) {
+                indexedInfo = "未选择目录 · 点「选目录」";
+                updateStatus();
+            }
+            return;
+        }
         Uri tree = data.getData();
         if (tree == null) return;
+        if (isBlockedRoot(tree)) {
+            indexedInfo = "需进入具体文件夹";
+            updateStatus();
+            toast("存储根目录 / Download 不能作为书库，请进入一个具体文件夹后再选");
+            return;
+        }
         try {
             getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception e) {
             toast("目录授权未能持久化，下次启动可能需要重新选择");
         }
+        treeGranted = true;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_TREE, tree.toString()).commit();
         loadTree(tree, true);
     }
