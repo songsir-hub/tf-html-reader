@@ -30,11 +30,10 @@
   ul{margin:6px 0 4px; padding-left:20px;}
   li{margin:4px 0;}
   li .en{display:block; font-size:13px;}
-  .donate{display:flex; gap:18px; flex-wrap:wrap; margin-top:8px;}
+  .donate{display:flex; gap:18px; flex-wrap:wrap; justify-content:center; margin-top:8px;}
   .qr{
-    width:128px; height:128px; border:1px dashed var(--line); border-radius:10px;
-    display:flex; align-items:center; justify-content:center; text-align:center;
-    color:var(--muted); font-size:12px; padding:8px;
+    width:190px; max-width:100%; height:auto; display:block;
+    border:1px solid var(--line); border-radius:10px; background:#fff;
   }
   .meta{font-size:14px;}
   .meta a{color:var(--accent); text-decoration:none;}
@@ -100,8 +99,8 @@
     <p class="cn">微信 ／ 支付宝</p>
     <p class="en">WeChat ／ Alipay</p>
     <div class="donate">
-      <div class="qr">微信收款码<br/>WeChat QR</div>
-      <div class="qr">支付宝收款码<br/>Alipay QR</div>
+      <img class="qr" src="sponsor-wechat.jpg" alt="微信收款码 / WeChat QR" />
+      <img class="qr" src="sponsor-alipay.jpg" alt="支付宝收款码 / Alipay QR" />
     </div>
   </section>
 

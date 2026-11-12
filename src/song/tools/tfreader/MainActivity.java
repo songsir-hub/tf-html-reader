@@ -748,9 +748,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 java.nio.charset.StandardCharsets.UTF_8);
         html = html.replace("<div id=\"__tf_sign_body\"></div>",
                 "<div id=\"__tf_sign_body\">" + buildSignatureInfo() + "</div>");
+        /* v1.3.1: a data: page cannot resolve a relative src, so inline the
+           two QR images at runtime. The .jpg files stay in assets/ so they can
+           be replaced without touching Java. */
+        html = inlineAssetImage(html, "sponsor-wechat.jpg");
+        html = inlineAssetImage(html, "sponsor-alipay.jpg");
 
         WebView page = new WebView(this);
         page.getSettings().setJavaScriptEnabled(false);
+        /* Fallback if a ROM refuses data: URIs: assets are reachable via
+           file:///android_asset/ on supported WebViews. */
+        page.getSettings().setAllowFileAccess(true);
         page.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                 return openExternal(req.getUrl());
@@ -759,7 +767,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 return openExternal(Uri.parse(url));
             }
         });
-        page.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+        page.loadDataWithBaseURL("file:///android_asset/", html, "text/html", "utf-8", null);
         int h = (int) (420 * getResources().getDisplayMetrics().density);
         page.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, h));
@@ -768,6 +776,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .setView(page)
                 .setPositiveButton("关闭", null)
                 .show();
+    }
+
+    private String inlineAssetImage(String html, String name) {
+        try {
+            byte[] b = readAsset(name);
+            String uri = "data:image/jpeg;base64,"
+                    + android.util.Base64.encodeToString(b, android.util.Base64.NO_WRAP);
+            return html.replace(name, uri);
+        } catch (Throwable ignored) {
+            return html;   // keep the relative src; file:///android_asset/ fallback
+        }
     }
 
     private boolean openExternal(Uri u) {
