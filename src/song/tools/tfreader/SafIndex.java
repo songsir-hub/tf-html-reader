@@ -22,16 +22,21 @@ public class SafIndex {
     /** Everything the reader can OPEN (html + convertible book formats). */
     private final List<String> htmlFiles = new ArrayList<String>();
     private Uri treeUri;
+    /* v1.3.2: PDFs are NOT openable, but count them so the UI can tell the
+       user what to do instead of silently hiding those files. */
+    private int pdfCount = 0;
 
     public SafIndex(ContentResolver cr) { this.cr = cr; }
 
     public synchronized Uri getTreeUri() { return treeUri; }
     public synchronized int size() { return files.size(); }
+    public synchronized int getPdfCount() { return pdfCount; }
 
     public synchronized void rebuild(Uri tree) {
         files.clear();
         lower.clear();
         htmlFiles.clear();
+        pdfCount = 0;
         treeUri = tree;
         if (tree == null) return;
         String rootId;
@@ -76,6 +81,7 @@ public class SafIndex {
                     files.put(rel, u);
                     lower.put(rel.toLowerCase(Locale.US), rel);
                     if (openable(rel)) htmlFiles.add(rel);
+                    if (rel.toLowerCase(Locale.US).endsWith(".pdf")) pdfCount++;
                 }
             }
         } catch (Exception ignored) {

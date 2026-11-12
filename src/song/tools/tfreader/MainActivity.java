@@ -627,9 +627,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 final int n = index.size();
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        indexedInfo = "已索引 " + n + " 个文件";
+                        int pdfs = index.getPdfCount();
+                        indexedInfo = "已索引 " + n + " 个文件"
+                                + (pdfs > 0 ? " · PDF " + pdfs + " 个需转换" : "");
                         updateStatus();
-                        if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
+                        if (n == 0 && pdfs > 0) toast("该目录只有 PDF，点「目录」看转换建议");
+                        else if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
                         stopReading();
                         /* v1.3.0: restore the last page only after the index has
                            been rebuilt, and only if that file is still in the
@@ -661,10 +664,31 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         the old plain setItems() list made them impossible to find. */
     private void showChapterList() {
         final List<String> files = index.getHtmlFiles();
-        if (files.isEmpty()) { toast("未找到可读文件（HTML / TXT / DOCX / EPUB）"); return; }
+        if (files.isEmpty()) {
+            /* A card containing only PDFs would otherwise look empty. */
+            if (index.getPdfCount() > 0) showPdfHint();
+            else toast("未找到可读文件（HTML / TXT / DOCX / EPUB）");
+            return;
+        }
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        /* v1.3.2: PDF is deliberately unsupported, but a user who puts PDFs
+           on the TF card must be told what to do instead of seeing nothing. */
+        int pdfs = index.getPdfCount();
+        if (pdfs > 0) {
+            TextView hint = new TextView(this);
+            hint.setText("发现 " + pdfs + " 个 PDF，本阅读器暂不支持 · 点这里看转换建议 →");
+            hint.setTextColor(0xFF7A5200);
+            hint.setBackgroundColor(0xFFFFF2D2);
+            hint.setTextSize(13);
+            hint.setPadding(14, 10, 14, 10);
+            hint.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { showPdfHint(); }
+            });
+            box.addView(hint, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         final EditText filter = new EditText(this);
         filter.setHint("输入文件名关键词筛选");
         filter.setSingleLine(true);
@@ -706,6 +730,32 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 web.loadUrl(baseUrl + SafIndex.encodePath(shown.get(pos)));
             }
         });
+    }
+
+    /** v1.3.2: offline, link-free guidance. PDF is fixed-layout and would lose
+        every DOM-based feature of this reader, so explain how to convert it
+        instead of silently ignoring the file. */
+    private void showPdfHint() {
+        String msg =
+            "本阅读器以网页方式原样打开 HTML / EPUB / Word / 文本，才能支持点读、朗读、字号与背景调节。"
+          + "PDF 是固定版式文件，暂不直接打开。\n\n"
+          + "请先在电脑上把 PDF 转成下面任一格式，再拷回 TF 卡：\n\n"
+          + "1. EPUB 或 DOCX（推荐）\n"
+          + "   用 Calibre（免费软件）打开 PDF，选「转换书籍」，输出 EPUB / DOCX。\n\n"
+          + "2. DOCX\n"
+          + "   用 Word 或 WPS 直接打开 PDF，再另存为 .docx。文字版 PDF 效果较好。\n\n"
+          + "3. HTML\n"
+          + "   用 pdftohtml（Poppler 命令行工具）转换，表格与图片保留较好。\n\n"
+          + "注意：\n"
+          + "· 扫描版（整页是图片）的 PDF 转出来仍是图片，需先做 OCR；本阅读器不带 OCR。\n"
+          + "· 转换质量取决于原文件，排版复杂的建议先试 HTML。\n"
+          + "· 转好的文件放进已授权的读物文件夹，点「目录」就能看到。\n"
+          + "· 只是偶尔看一次，用手机上其他 PDF 阅读器打开即可，不必转换。";
+        new AlertDialog.Builder(this)
+                .setTitle("PDF 转换建议")
+                .setMessage(msg)
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void rememberPage(String url) {
