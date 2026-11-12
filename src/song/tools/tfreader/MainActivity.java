@@ -6,12 +6,19 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.UriPermission;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,16 +30,21 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.ValueCallback;
 import android.webkit.WebViewClient;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity implements TtsBridge.StateListener {
@@ -41,9 +53,22 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private static final String PREF = "tf_reader";
     private static final String KEY_TREE = "tree_uri";
     private static final String KEY_THEME = "theme_idx";
+    /* v1.3.0: relative URL path of the last opened page, e.g. "book.epub/ch1.xhtml". */
+    private static final String KEY_LAST = "last_file";
     /* v1.2.9: authority of the platform external-storage DocumentsProvider.
        Used only to give ACTION_OPEN_DOCUMENT_TREE a grantable starting folder. */
     private static final String EXT_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
+    /* v1.3.0: an "app shell" page (NCE) locks the viewport with
+       100dvh + overflow:hidden, so window.scrollY stays 0 forever. Probe the
+       inner scrolling container first, then fall back to document scrolling. */
+    private static final String PROGRESS_JS =
+            "(function(){var c=document.querySelector('.lyrics-container,#unitListContainer');" +
+            "var el=(c&&c.scrollHeight>c.clientHeight+10)?c:null;" +
+            "var d=document.documentElement,b=document.body;" +
+            "var max=el?(el.scrollHeight-el.clientHeight):" +
+            "(Math.max(d.scrollHeight,b.scrollHeight)-window.innerHeight);" +
+            "var cur=el?el.scrollTop:(window.scrollY||d.scrollTop||0);" +
+            "return max>0?String(Math.max(0,Math.min(100,Math.round(cur/max*100)))):'-1';})()";
 
     /* v1.2.5: explicit reading backgrounds. Index 0 = "leave the book alone":
        no style is injected, so every var(--tf-*, <original>) in the bridge and
@@ -88,6 +113,15 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private long lastBackAt = 0;
     /* v1.2.9: true once a persisted tree permission is actually in hand. */
     private boolean treeGranted = false;
+    /* v1.3.0: A-tier reading state. Polling (rather than a JS->Java bridge
+       callback) also works on self-player pages, which intentionally get no
+       injected bridge at all. */
+    private String pendingRestore = null;
+    private int progressPercent = -1;
+    private final Handler progressHandler = new Handler(Looper.getMainLooper());
+    private final Runnable progressTick = new Runnable() {
+        public void run() { pollProgress(); }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -116,6 +150,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (themeIdx < 0 || themeIdx >= THEME_NAMES.length) themeIdx = 0;
         updateStatus();
         String saved = sp.getString(KEY_TREE, null);
+        final String lastPage = sp.getString(KEY_LAST, null);
         Uri restored = null;
         if (saved != null) {
             Uri candidate = Uri.parse(saved);
@@ -129,10 +164,16 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            one-line rule first, then open the picker inside a real folder. */
         if (restored != null) {
             treeGranted = true;
+            pendingRestore = lastPage;
             loadTree(restored, false);
         } else {
             showFirstRunGuide();
         }
+    }
+
+    @Override protected void onDestroy() {
+        progressHandler.removeCallbacks(progressTick);
+        super.onDestroy();
     }
 
     /** Service Worker caches stale TF-card files and is unnecessary for a purely local site. */
@@ -207,6 +248,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "背景", new View.OnClickListener() {
             public void onClick(View v) { showThemeDialog(); }
         });
+        addButton(bar, "关于", new View.OnClickListener() {
+            public void onClick(View v) { showAbout(); }
+        });
         addButton(bar, "返回", new View.OnClickListener() {
             public void onClick(View v) { goBackOrHome(); }
         });
@@ -264,6 +308,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 view.getSettings().setTextZoom(textZoom);
                 applyTheme();
                 detectSelfPlayer(view);
+                rememberPage(url);
+                restartProgressPolling();
             }
         });
 
@@ -356,7 +402,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (status == null) return;
         /* Show the zoom value: if A+/A- ever fails again on a real book this
            line tells us at once whether the control fired or the page ate it. */
-        status.setText("HTML阅读器 · " + indexedInfo +
+        status.setText("松朗阅读器 · " + indexedInfo +
+                (progressPercent >= 0 ? " · 进度 " + progressPercent + "%" : "") +
                 (ttsState.length() > 0 ? " · " + ttsState : "") +
                 " · 字号 " + textZoom + "% · 背景 " + THEME_SHORT[themeIdx]);
     }
@@ -589,7 +636,25 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                         updateStatus();
                         if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
                         stopReading();
-                        if (reload || web.getUrl() == null) web.loadUrl(baseUrl);
+                        /* v1.3.0: restore the last page only after the index has
+                           been rebuilt, and only if that file is still in the
+                           chosen folder (a swapped TF card must not 404). */
+                        if (pendingRestore != null) {
+                            String want = pendingRestore;
+                            pendingRestore = null;
+                            boolean exists = false;
+                            for (String f : index.getHtmlFiles()) {
+                                String enc = SafIndex.encodePath(f);
+                                if (enc.equals(want) || want.startsWith(enc + "/")) { exists = true; break; }
+                            }
+                            if (exists) {
+                                web.loadUrl(baseUrl + want);
+                                toast("已回到上次阅读");
+                            } else {
+                                web.loadUrl(baseUrl);
+                                toast("上次阅读的文件已不在当前目录");
+                            }
+                        } else if (reload || web.getUrl() == null) web.loadUrl(baseUrl);
                         else web.reload();
                     }
                 });
@@ -597,20 +662,158 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }, "tf-index").start();
     }
 
+    /** v1.3.0: instant filename filter. A TF card can hold hundreds of files;
+        the old plain setItems() list made them impossible to find. */
     private void showChapterList() {
         final List<String> files = index.getHtmlFiles();
         if (files.isEmpty()) { toast("未找到可读文件（HTML / TXT / DOCX / EPUB）"); return; }
-        String[] items = files.toArray(new String[files.size()]);
-        new AlertDialog.Builder(this)
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText filter = new EditText(this);
+        filter.setHint("输入文件名关键词筛选");
+        filter.setSingleLine(true);
+        box.addView(filter, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int h = (int) (320 * getResources().getDisplayMetrics().density);
+        final ListView list = new ListView(this);
+        box.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, h));
+
+        final List<String> shown = new ArrayList<String>(files);
+        final ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                this, android.R.layout.simple_list_item_1, shown);
+        list.setAdapter(adapter);
+        filter.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            public void afterTextChanged(Editable s) {
+                String q = s == null ? "" : s.toString().trim().toLowerCase(java.util.Locale.ROOT);
+                shown.clear();
+                for (String f : files) {
+                    if (q.length() == 0 || f.toLowerCase(java.util.Locale.ROOT).contains(q)) shown.add(f);
+                }
+                adapter.notifyDataSetChanged();
+            }
+        });
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle("选择页面（共 " + files.size() + " 个）")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    public void onClick(DialogInterface d, int which) {
-                        stopReading();
-                        web.loadUrl(baseUrl + SafIndex.encodePath(files.get(which)));
-                    }
-                })
+                .setView(box)
                 .setNegativeButton("关闭", null)
                 .show();
+        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> parent, View v, int pos, long id) {
+                dlg.dismiss();
+                if (pos < 0 || pos >= shown.size()) return;
+                stopReading();
+                web.loadUrl(baseUrl + SafIndex.encodePath(shown.get(pos)));
+            }
+        });
+    }
+
+    private void rememberPage(String url) {
+        if (url == null || baseUrl == null || !url.startsWith(baseUrl)) return;
+        String rel = url.substring(baseUrl.length());
+        if (rel.length() == 0 || rel.startsWith("?") || rel.startsWith("__")) return;
+        getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_LAST, rel).apply();
+    }
+
+    private void restartProgressPolling() {
+        progressHandler.removeCallbacks(progressTick);
+        progressPercent = -1;
+        updateStatus();
+        progressHandler.postDelayed(progressTick, 400);
+    }
+
+    private void pollProgress() {
+        if (web != null && !isFinishing()) {
+            try {
+                web.evaluateJavascript(PROGRESS_JS, new ValueCallback<String>() {
+                    public void onReceiveValue(String value) {
+                        int p = -1;
+                        if (value != null) {
+                            try { p = Integer.parseInt(value.replace("\"", "").trim()); }
+                            catch (Exception ignored) {}
+                        }
+                        if (p != progressPercent) { progressPercent = p; updateStatus(); }
+                    }
+                });
+            } catch (Exception ignored) {}
+        }
+        progressHandler.postDelayed(progressTick, 2000);
+    }
+
+    /* v1.3.0: the about page lives in assets/, so it works with no folder
+       chosen and no network. External links go to the system, never into the
+       reader's own WebView. */
+    private void showAbout() {
+        String html = new String(readAsset("about.html"),
+                java.nio.charset.StandardCharsets.UTF_8);
+        html = html.replace("<div id=\"__tf_sign_body\"></div>",
+                "<div id=\"__tf_sign_body\">" + buildSignatureInfo() + "</div>");
+
+        WebView page = new WebView(this);
+        page.getSettings().setJavaScriptEnabled(false);
+        page.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                return openExternal(req.getUrl());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return openExternal(Uri.parse(url));
+            }
+        });
+        page.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+        int h = (int) (420 * getResources().getDisplayMetrics().density);
+        page.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, h));
+        new AlertDialog.Builder(this)
+                .setTitle("关于")
+                .setView(page)
+                .setPositiveButton("关闭", null)
+                .show();
+    }
+
+    private boolean openExternal(Uri u) {
+        if (u == null) return true;
+        String scheme = u.getScheme();
+        if ("http".equals(scheme) || "https".equals(scheme) || "mailto".equals(scheme)) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, u)); }
+            catch (Exception e) { toast("无法打开链接"); }
+        }
+        return true;
+    }
+
+    /** Runtime certificate fingerprint: lets a user check that the APK they
+        installed is the one we signed (compare with the CI log / release page). */
+    private String buildSignatureInfo() {
+        String ver = "?";
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception ignored) {}
+        String fp = "读取失败";
+        try {
+            Signature[] sigs;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo pi = getPackageManager().getPackageInfo(
+                        getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                sigs = pi.signingInfo.getApkContentsSigners();
+            } else {
+                PackageInfo pi = getPackageManager().getPackageInfo(
+                        getPackageName(), PackageManager.GET_SIGNATURES);
+                sigs = pi.signatures;
+            }
+            if (sigs != null && sigs.length > 0) {
+                byte[] d = MessageDigest.getInstance("SHA-256").digest(sigs[0].toByteArray());
+                StringBuilder sb = new StringBuilder();
+                for (byte b : d) sb.append(String.format("%02x", b & 0xff));
+                fp = sb.toString();
+            }
+        } catch (Throwable ignored) {}
+        return "<p>版本 Version：" + ver + "</p>"
+                + "<p>包名 Package：" + getPackageName() + "</p>"
+                + "<p>签名证书 SHA-256 · Signing certificate：<br/>"
+                + "<code style=\"font-size:11px;word-break:break-all\">" + fp + "</code></p>";
     }
 
     /** Back always stops reading first, then navigates with a deterministic fallback. */
