@@ -214,6 +214,11 @@
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.querySelector && el.querySelector(SKIP)) continue;
+      /* v1.3.3: a DOCX TOC is a <nav data-tf-toc>. Checking only DESCENDANTS
+         above is not enough -- the TOC entries are <a>/<span>, and any <p>
+         inside a nav (e.g. a hand-written HTML book TOC) would still be
+         collected and read aloud as if it were body text. */
+      if (el.closest && el.closest('nav, [data-tf-toc], .__tf_toc')) continue;
       /* Dedupe nested collection: if any SELECTED ancestor of this node has
          already been collected, its textOf already contains this node's text,
          so skipping here is what actually prevents "first paragraph twice"
@@ -479,8 +484,12 @@
   function onCaretClick(e) {
     var t = e.target;
     if (!t || !t.closest) return;
-    /* Don't hijack taps on links, form controls, or our own bar. */
-    if (t.closest('a, button, select, input, textarea, #__tf_tts_bar')) return;
+    /* Don't hijack taps on links, form controls, our own bar, or a TOC.
+       A resolved DOCX TOC entry is an <a href="#..."> so the browser handles
+       the jump; unresolved ones are spans inside the nav and must stay silent
+       too -- tapping a TOC line must never start reading that line. */
+    if (t.closest('a, button, select, input, textarea, #__tf_tts_bar, '
+                  + 'nav, [data-tf-toc], .__tf_toc')) return;
     if (!window.AndroidTts) return;
     var x = e.clientX, y = e.clientY;
     var node = null, off = 0;

@@ -87,7 +87,17 @@ public class FormatConverter {
         ".toolist a:active{background:#f0ebe0}" +
         ".toolist .idx{color:#a4977c;font-size:.86em;margin-right:.5em}" +
         ".warn{background:#fdf3d8;border:1px solid #e0cf9e;border-radius:6px;" +
-        "padding:.8em 1em;margin:1em 0;color:#6b5a2f;font-size:.94em}";
+        "padding:.8em 1em;margin:1em 0;color:#6b5a2f;font-size:.94em}" +
+        /* v1.3.3: DOCX table of contents. Theme variables with beige fallbacks,
+           same rule as the chapter bar / TTS bar: the App owns the background. */
+        ".__tf_toc{margin:.6em 0 1.5em;padding:.5em .9em;" +
+        "background:var(--tf-bar-bg,#faf7ef);color:var(--tf-bar-fg,#33485e);" +
+        "border-left:3px solid var(--tf-line,#d6cbb2);border-radius:3px}" +
+        ".__tf_toc a,.__tf_toc .__tf_toc_item{display:block;padding:.32em .1em;" +
+        "color:var(--tf-bar-fg,#33485e);text-decoration:none;line-height:1.55}" +
+        ".__tf_toc a{border-bottom:1px solid var(--tf-line,#ece6d8)}" +
+        ".__tf_toc a:active{background:var(--tf-accent,#e6d9b8)}" +
+        "[id^=tf-sec-]{scroll-margin-top:12px}";
         /* v1.2.5: deliberately no prefers-color-scheme media query. The App
            owns the reading background now; an automatic system-dark override
            would silently fight the chosen theme (especially "原样"). */
@@ -267,11 +277,18 @@ public class FormatConverter {
             return cap(shellHead(title) + body + shellFoot());
         }
 
-        List<String> blocks = new ArrayList<String>();
+        /* v1.3.3: collect structured paragraphs first. A Word TOC sits BEFORE
+           the headings it points at, so href targets can only be resolved in a
+           second pass. Emitting tags while the parser is mid-stream cannot work.
+           Besides inline HTML we keep the raw plain text (for matching), the
+           pStyle, the hyperlink anchor and the bookmark name. */
+        List<DocxPara> paras = new ArrayList<DocxPara>();
         int headingLevel = 0;
         boolean bold = false, italic = false, underline = false;
         StringBuilder inline = new StringBuilder();
         StringBuilder images = new StringBuilder();
+        StringBuilder plain = new StringBuilder();
+        String style = null, anchor = null, bookmark = null;
         boolean inText = false;
 
         try {
@@ -282,11 +299,14 @@ public class FormatConverter {
                     if ("p".equals(name)) {
                         inline.setLength(0);
                         images.setLength(0);
+                        plain.setLength(0);
                         headingLevel = 0;
                         bold = italic = underline = false;
-                    } else if ("pStyle".equals(name) || "outlineLvl".equals(name)) {
+                        style = anchor = bookmark = null;
+                    } else if ("pStyle".equals(name)) {
                         String v = attr(p, "val");
                         if (v != null) {
+                            style = v;
                             String lv = v.toLowerCase(Locale.US).trim();
                             if (lv.startsWith("heading")) {
                                 String num = lv.substring(7).trim();
@@ -295,11 +315,18 @@ public class FormatConverter {
                                     try { headingLevel = Integer.parseInt(num); }
                                     catch (Exception e) { headingLevel = 1; }
                                 }
-                            } else if ("outlineLvl".equals(name)) {
-                                try { headingLevel = Integer.parseInt(lv) + 1; }
-                                catch (Exception ignored) {}
                             }
                         }
+                    } else if ("outlineLvl".equals(name)) {
+                        String v = attr(p, "val");
+                        if (v != null) {
+                            try { headingLevel = Integer.parseInt(v.trim()) + 1; }
+                            catch (Exception ignored) {}
+                        }
+                    } else if ("hyperlink".equals(name)) {
+                        anchor = attr(p, "anchor");
+                    } else if ("bookmarkStart".equals(name)) {
+                        bookmark = attr(p, "name");
                     } else if ("b".equals(name) || "bCs".equals(name)) {
                         String v = attr(p, "val");
                         bold = !(v != null && (v.equals("0") || v.equalsIgnoreCase("false")));
@@ -313,6 +340,7 @@ public class FormatConverter {
                         inText = true;
                     } else if ("tab".equals(name) || "br".equals(name) || "cr".equals(name)) {
                         inline.append(' ');
+                        plain.append(' ');
                     } else if ("blip".equals(name)) {
                         String embed = attrNs(p, "embed");
                         String media = embed == null ? null : rels.get(embed);
@@ -324,7 +352,11 @@ public class FormatConverter {
                         }
                     }
                 } else if (ev == XmlPullParser.TEXT) {
-                    if (inText) inline.append(p.getText());
+                    if (inText) {
+                        String t = p.getText();
+                        inline.append(t);
+                        plain.append(t);
+                    }
                 } else if (ev == XmlPullParser.END_TAG) {
                     if ("t".equals(name)) {
                         inText = false;
@@ -333,26 +365,145 @@ public class FormatConverter {
                         String text = inline.toString().trim();
                         boolean hasImg = images.length() > 0;
                         if (text.length() > 0 || hasImg) {
-                            if (headingLevel >= 1 && headingLevel <= 6) {
-                                blocks.add("<h" + headingLevel + ">" + text + "</h" + headingLevel + ">");
-                            } else {
-                                blocks.add("<p>" + text + "</p>");
-                            }
-                            if (hasImg) blocks.add(images.toString());
+                            DocxPara d = new DocxPara();
+                            d.html = text;
+                            d.plain = plain.toString();
+                            d.style = style;
+                            d.anchor = anchor;
+                            d.bookmark = bookmark;
+                            d.images = images.toString();
+                            d.heading = headingLevel;
+                            paras.add(d);
                         }
                     }
                 }
                 ev = p.next();
             }
         } catch (Exception ex) {
-            /* Keep whatever blocks were completed before the failure. */
+            /* Keep whatever paragraphs were completed before the failure. */
         }
 
-        for (int i = 0; i < blocks.size(); i++) body.append(blocks.get(i));
-        if (blocks.isEmpty()) {
+        body.append(renderDocxParas(paras));
+        if (paras.isEmpty()) {
             body.append(warn("这个 Word 文档里没有读到文字内容。若它是旧版 .doc，请另存为 .docx。"));
         }
         return cap(shellHead(title) + body + shellFoot());
+    }
+
+    /** One OOXML paragraph, kept structured until its anchor can be resolved. */
+    private static final class DocxPara {
+        String html, plain, style, anchor, bookmark, images, id;
+        int heading;
+    }
+
+    /**
+     * Two passes: (1) give every bookmarked / heading paragraph a stable id and
+     * index it by bookmark name and by normalised title; (2) emit TOC entries as
+     * real &lt;a href="#id"&gt; links inside a nav, everything else as before.
+     * A TOC entry that cannot be resolved still becomes a nav child, so the TTS
+     * bridge will never read it aloud.
+     */
+    private static String renderDocxParas(List<DocxPara> paras) {
+        Map<String, String> byBookmark = new HashMap<String, String>();
+        Map<String, String> byTitle = new HashMap<String, String>();
+        int seq = 0;
+        for (int i = 0; i < paras.size(); i++) {
+            DocxPara d = paras.get(i);
+            if (isTocPara(d)) continue;
+            boolean hasBookmark = d.bookmark != null && d.bookmark.length() > 0;
+            boolean isHeading = d.heading >= 1 && d.heading <= 6;
+            if (!hasBookmark && !isHeading) continue;
+            String id = "tf-sec-" + (++seq);
+            d.id = id;
+            if (hasBookmark) byBookmark.put(d.bookmark, id);
+            String key = tocKey(d.plain);
+            if (key.length() >= 2 && !byTitle.containsKey(key)) byTitle.put(key, id);
+        }
+
+        StringBuilder out = new StringBuilder(8192);
+        boolean inToc = false;
+        for (int i = 0; i < paras.size(); i++) {
+            DocxPara d = paras.get(i);
+            if (isTocPara(d)) {
+                if (!inToc) {
+                    out.append("<nav class=\"__tf_toc\" data-tf-toc=\"1\">");
+                    inToc = true;
+                }
+                String target = null;
+                if (d.anchor != null && d.anchor.length() > 0) {
+                    target = byBookmark.get(d.anchor);
+                }
+                if (target == null) target = matchTitle(tocKey(d.plain), byTitle);
+                if (target != null) {
+                    out.append("<a href=\"#").append(target).append("\">")
+                       .append(d.html).append("</a>");
+                } else {
+                    out.append("<span class=\"__tf_toc_item\">")
+                       .append(d.html).append("</span>");
+                }
+                if (d.images.length() > 0) out.append(d.images);
+                continue;
+            }
+            if (inToc) { out.append("</nav>"); inToc = false; }
+            String tag = (d.heading >= 1 && d.heading <= 6) ? ("h" + d.heading) : "p";
+            out.append('<').append(tag);
+            if (d.id != null) out.append(" id=\"").append(d.id).append('"');
+            out.append('>').append(d.html).append("</").append(tag).append('>');
+            if (d.images.length() > 0) out.append(d.images);
+        }
+        if (inToc) out.append("</nav>");
+        return out.toString();
+    }
+
+    /** Word/WPS TOC paragraphs: TOC1..TOC9 styles, or an internal hyperlink
+        that looks like a TOC entry (bookmark + page number / dot leader).
+        Purely typed plain-text TOCs without either marker are deliberately left
+        alone -- guessing would swallow real body text. */
+    private static boolean isTocPara(DocxPara d) {
+        String s = d.style == null ? "" : d.style.toLowerCase(Locale.US).trim();
+        if (s.startsWith("toc") || s.contains("目录")) return true;
+        String a = d.anchor == null ? "" : d.anchor.toLowerCase(Locale.US);
+        if (a.length() == 0) return false;
+        return a.startsWith("_toc") || looksLikeTocEntry(d.plain);
+    }
+
+    private static boolean looksLikeTocEntry(String plain) {
+        if (plain == null) return false;
+        String t = plain.trim();
+        if (t.contains("....") || t.contains("……") || t.contains("···")) return true;
+        return t.matches("(?s).*\\s+\\d+\\s*$");
+    }
+
+    /** Normalise a TOC label / heading for matching: strip dot leaders and the
+        trailing page number, collapse whitespace. */
+    private static String tocKey(String s) {
+        if (s == null) return "";
+        String t = s.replace('\u00A0', ' ').replace('\t', ' ').trim();
+        t = t.replaceAll("[.…·]{2,}\\s*\\d*\\s*$", " ");
+        t = t.replaceAll("\\s+\\d+\\s*$", " ");
+        t = t.replaceAll("[.…·]{2,}", " ");
+        t = t.replaceAll("\\s+", " ").trim();
+        return t;
+    }
+
+    private static String matchTitle(String key, Map<String, String> byTitle) {
+        if (key == null || key.length() < 2) return null;
+        String exact = byTitle.get(key);
+        if (exact != null) return exact;
+        String best = null;
+        int bestLen = 0;
+        for (Map.Entry<String, String> e : byTitle.entrySet()) {
+            String h = e.getKey();
+            if (h.length() < 2) continue;
+            boolean ok = (key.length() >= 4 && h.startsWith(key))
+                      || (h.length() >= 4 && key.startsWith(h))
+                      || (key.length() >= 6 && h.contains(key));
+            if (ok) {
+                int score = Math.min(key.length(), h.length());
+                if (score > bestLen) { bestLen = score; best = e.getValue(); }
+            }
+        }
+        return best;
     }
 
     /** Wrap accumulated run text in its inline formatting and append to the block. */
