@@ -171,11 +171,6 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }
     }
 
-    @Override protected void onDestroy() {
-        progressHandler.removeCallbacks(progressTick);
-        super.onDestroy();
-    }
-
     /** Service Worker caches stale TF-card files and is unnecessary for a purely local site. */
     private void disableServiceWorkers() {
         if (Build.VERSION.SDK_INT < 24) return;
@@ -834,6 +829,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     @Override
     protected void onDestroy() {
+        progressHandler.removeCallbacks(progressTick);
         if (tts != null) tts.shutdown();
         if (server != null) server.stop();
         if (web != null) web.destroy();
