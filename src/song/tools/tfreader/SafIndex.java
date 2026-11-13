@@ -25,25 +25,81 @@ public class SafIndex {
     /* v1.3.2: PDFs are NOT openable, but count them so the UI can tell the
        user what to do instead of silently hiding those files. */
     private int pdfCount = 0;
+    /* v1.3.5: display name of the preferred Books/ library, or "" when the
+       whole granted tree is being indexed. */
+    private String libraryLabel = "";
 
     public SafIndex(ContentResolver cr) { this.cr = cr; }
 
     public synchronized Uri getTreeUri() { return treeUri; }
     public synchronized int size() { return files.size(); }
     public synchronized int getPdfCount() { return pdfCount; }
+    public synchronized String getLibraryLabel() { return libraryLabel; }
 
     public synchronized void rebuild(Uri tree) {
         files.clear();
         lower.clear();
         htmlFiles.clear();
         pdfCount = 0;
+        libraryLabel = "";
         treeUri = tree;
         if (tree == null) return;
         String rootId;
         try { rootId = DocumentsContract.getTreeDocumentId(tree); }
         catch (Exception e) { return; }
-        walk(rootId, "", 0);
+        /* v1.3.5: a Books/books folder at the root of the ALREADY GRANTED tree
+           is the preferred library. Staying inside that tree needs no extra SAF
+           permission and dodges the Android 11+ volume-root ban (v1.2.9). */
+        String[] books = findBooksChild(rootId);
+        if (books != null) {
+            walk(books[0], books[1] + "/", 0);
+            if (htmlFiles.isEmpty()) {
+                /* Books exists but holds nothing readable: fall back to the
+                   whole folder so the user can still choose a book. */
+                files.clear();
+                lower.clear();
+                htmlFiles.clear();
+                pdfCount = 0;
+                walk(rootId, "", 0);
+            } else {
+                libraryLabel = books[1];
+            }
+        } else {
+            walk(rootId, "", 0);
+        }
         Collections.sort(htmlFiles, String.CASE_INSENSITIVE_ORDER);
+    }
+
+    /** Returns {documentId, displayName} for a case-insensitive "books" folder
+        directly under rootId, or null. Never throws: SAF providers vary. */
+    private String[] findBooksChild(String rootId) {
+        Cursor c = null;
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId);
+            c = cr.query(children, new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+            }, null, null, null);
+            if (c == null) return null;
+            int iId = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int iName = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            int iMime = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE);
+            while (c.moveToNext()) {
+                String id = iId >= 0 ? c.getString(iId) : null;
+                String name = iName >= 0 ? c.getString(iName) : null;
+                String mime = iMime >= 0 ? c.getString(iMime) : "";
+                if (id == null || name == null) continue;
+                if (!DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) continue;
+                if ("books".equals(name.toLowerCase(Locale.US))) {
+                    return new String[]{ id, name };
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) { try { c.close(); } catch (Exception ignored) {} }
+        }
+        return null;
     }
 
     /** Extensions the reader can display, either natively or via conversion. */

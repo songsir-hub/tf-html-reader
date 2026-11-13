@@ -110,7 +110,15 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private int themeIdx = 0;
     private String indexedInfo = "未选择目录";
     private String ttsState = "";
-    private long lastBackAt = 0;
+    private static final long BACK_WINDOW_MS = 10000L;
+    /* v1.3.5 (user decision D): the system back key is the ONE navigation
+       control, three presses at most. WebView history is deliberately not
+       trusted -- it records every loadUrl (files, EPUB chapters, in-page TOC
+       anchors) and used to need dozens of presses before exiting. */
+    private int backStage = 0;          /* 0 reading, 1 stepped back, 2 at library */
+    private long backStageAt = 0;
+    private boolean clearHistoryOnFinish = false;
+    private String libraryInfo = "";
     /* v1.2.9: true once a persisted tree permission is actually in hand. */
     private boolean treeGranted = false;
     /* v1.3.0: A-tier reading state. Polling (rather than a JS->Java bridge
@@ -243,9 +251,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "关于", new View.OnClickListener() {
             public void onClick(View v) { showAbout(); }
         });
-        addButton(bar, "返回", new View.OnClickListener() {
-            public void onClick(View v) { goBackOrHome(); }
-        });
+        /* v1.3.5: no in-app "返回" button -- it duplicated the system back
+           key exactly. All navigation now goes through onBackPressed(). */
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -306,6 +313,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 detectSelfPlayer(view);
                 rememberPage(url);
                 restartProgressPolling();
+                /* clearHistory() only sticks after the new page has finished
+                   loading; calling it while loading is silently ignored. */
+                if (clearHistoryOnFinish && isLibraryPage(url)) {
+                    view.clearHistory();
+                    clearHistoryOnFinish = false;
+                }
             }
         });
 
@@ -317,7 +330,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private boolean handleUrl(Uri u) {
         if (u == null) return true;
-        if ("127.0.0.1".equals(u.getHost()) || "localhost".equals(u.getHost())) return false;
+        if ("127.0.0.1".equals(u.getHost()) || "localhost".equals(u.getHost())) {
+            /* A deliberate link tap starts a fresh reading sequence. */
+            resetBackStage();
+            return false;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (Exception ignored) {}
@@ -397,7 +414,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (status == null) return;
         /* Show the zoom value: if A+/A- ever fails again on a real book this
            line tells us at once whether the control fired or the page ate it. */
-        status.setText("松朗阅读器 · " + indexedInfo +
+        status.setText("博雅阅读器 · " + libraryInfo + indexedInfo +
                 (progressPercent >= 0 ? " · 进度 " + progressPercent + "%" : "") +
                 (ttsState.length() > 0 ? " · " + ttsState : "") +
                 " · 字号 " + textZoom + "% · 背景 " + THEME_SHORT[themeIdx]);
@@ -529,9 +546,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void showFirstRunGuide() {
         new AlertDialog.Builder(this)
                 .setTitle("选择读物文件夹")
-                .setMessage("请指定一个存放读物的文件夹，App 会把它当作书库。\n\n"
-                        + "在接下来的系统窗口里，请【进入一个具体文件夹】"
-                        + "（如 Books、阅读、TF 卡里的书库）再点「使用此文件夹」。\n"
+                .setMessage("建议在存储或 TF 卡的根目录里建一个 Books 文件夹，把书都放进去；App 会自动把它当作书库。\n\n"
+                        + "请指定一个存放读物的文件夹。在接下来的系统窗口里，请【进入一个具体文件夹】"
+                        + "（优先选 Books）再点「使用此文件夹」。\n"
                         + "不要停在「内部存储」根目录或 Download。\n\n"
                         + "读物在 TF 卡上：点左上角 ☰ 切换到 SD 卡，同样进入卡内某个文件夹。")
                 .setCancelable(false)
@@ -625,9 +642,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 index.rebuild(tree);
                 zips.clear();
                 final int n = index.size();
+                final String lib = index.getLibraryLabel();
                 runOnUiThread(new Runnable() {
                     public void run() {
+                        resetBackStage();
                         int pdfs = index.getPdfCount();
+                        libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
                         indexedInfo = "已索引 " + n + " 个文件"
                                 + (pdfs > 0 ? " · PDF " + pdfs + " 个需转换" : "");
                         updateStatus();
@@ -727,6 +747,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 dlg.dismiss();
                 if (pos < 0 || pos >= shown.size()) return;
                 stopReading();
+                resetBackStage();
                 web.loadUrl(baseUrl + SafIndex.encodePath(shown.get(pos)));
             }
         });
@@ -880,15 +901,47 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 + "<code style=\"font-size:11px;word-break:break-all\">" + fp + "</code></p>";
     }
 
-    /** Back always stops reading first, then navigates with a deterministic fallback. */
+    /* v1.3.5 (user decision D): three presses at most, no matter how deep the
+       WebView back stack is.
+         1) previous step -- exactly ONE goBack,
+         2) library directory -- jump straight there and drop the rest of the
+            stack (clearHistory after onPageFinished),
+         3) exit.
+       stopReading() is a side effect and never consumes a press. */
+    private void resetBackStage() { backStage = 0; backStageAt = 0; }
+
+    private boolean isLibraryPage(String u) {
+        if (u == null || baseUrl == null || !u.startsWith(baseUrl)) return false;
+        String rel = u.substring(baseUrl.length());
+        int cut = rel.indexOf('?'); if (cut >= 0) rel = rel.substring(0, cut);
+        cut = rel.indexOf('#');     if (cut >= 0) rel = rel.substring(0, cut);
+        return rel.length() == 0 || rel.endsWith("/");
+    }
+
+    private boolean isLibraryPage() { return web == null ? false : isLibraryPage(web.getUrl()); }
+
+    private void goLibrary() {
+        backStage = 2;
+        backStageAt = System.currentTimeMillis();
+        clearHistoryOnFinish = true;
+        if (baseUrl != null) web.loadUrl(baseUrl);
+    }
+
     private void goBackOrHome() {
-        stopReading();
-        if (web.canGoBack()) { web.goBack(); return; }
-        String cur = web.getUrl();
-        if (cur != null && !cur.equals(baseUrl)) { web.loadUrl(baseUrl); return; }
+        stopReading();                     /* side effect, not a step */
         long now = System.currentTimeMillis();
-        if (now - lastBackAt < 2000) finish();
-        else { lastBackAt = now; toast("再按一次返回退出"); }
+        if (now - backStageAt > BACK_WINDOW_MS) resetBackStage();
+        backStageAt = now;
+        if (backStage >= 2) { finish(); return; }
+        if (backStage == 1) { goLibrary(); return; }
+        if (!isLibraryPage() && web.canGoBack()) {
+            backStage = 1;
+            web.goBack();
+        } else {
+            /* Already at the library, or nothing to step back to: never make
+               the user press into a silent no-op. */
+            goLibrary();
+        }
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
