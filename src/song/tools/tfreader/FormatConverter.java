@@ -438,8 +438,11 @@ public class FormatConverter {
                     out.append("<a href=\"#").append(target).append("\">")
                        .append(d.html).append("</a>");
                 } else {
-                    out.append("<span class=\"__tf_toc_item\">")
-                       .append(d.html).append("</span>");
+                    /* v1.3.4: keep it an <a> even without a target. The TTS
+                       bridge excludes <a> from reading, and bindTocClicks()
+                       resolves the label to a real heading on a single tap. */
+                    out.append("<a class=\"__tf_toc_item\">")
+                       .append(d.html).append("</a>");
                 }
                 if (d.images.length() > 0) out.append(d.images);
                 continue;

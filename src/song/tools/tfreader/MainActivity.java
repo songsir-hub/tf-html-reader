@@ -98,7 +98,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private TextView status;
     /* v1.2.7: pages with their own player get the three read buttons greyed
        out instead of two competing sets of playback controls. */
-    private Button btnRead, btnEn, btnStop;
+    private Button btnRead, btnStop;
     private boolean selfPlayerPage = false;
     private SafIndex index;
     private ZipIndex zips;
@@ -216,16 +216,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "目录", new View.OnClickListener() {
             public void onClick(View v) { showChapterList(); }
         });
+        /* v1.3.4: one top-level "朗读" only -- __tfReadAll() already plays zh
+           then en in sequence. The separate EN button duplicated the bottom
+           bar's "读英文" session and is gone. */
         btnRead = addButton(bar, "朗读", new View.OnClickListener() {
             public void onClick(View v) {
                 if (selfPlayerPage) { showSelfPlayerHint(); return; }
                 safeJs("window.__tfReadAll&&window.__tfReadAll()");
-            }
-        });
-        btnEn = addButton(bar, "EN", new View.OnClickListener() {
-            public void onClick(View v) {
-                if (selfPlayerPage) { showSelfPlayerHint(); return; }
-                safeJs("window.__tfStart&&window.__tfStart('en')");
             }
         });
         btnStop = addButton(bar, "停止", new View.OnClickListener() {
@@ -271,8 +268,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            zoom is the one and only zoom in play. */
         s.setLoadWithOverviewMode(false);
         s.setUseWideViewPort(false);
-        s.setSupportZoom(true);
-        s.setBuiltInZoomControls(true);
+        /* v1.3.4: a double-tap on body text now starts reading from the caret.
+           WebView's built-in double-tap zoom would swallow that gesture, and
+           font size is already owned by A+/A- (setTextZoom), so page zoom is
+           deliberately off. setTextZoom() is independent of setSupportZoom(). */
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
         s.setDisplayZoomControls(false);
         s.setTextZoom(textZoom);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -347,13 +348,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         selfPlayerPage = own;
         float a = own ? 0.4f : 1.0f;
         if (btnRead != null) btnRead.setAlpha(a);
-        if (btnEn != null) btnEn.setAlpha(a);
         if (btnStop != null) btnStop.setAlpha(a);
     }
 
     /** A page that ships its own <audio> + speed control (or declares the
         <meta name="tf-reader" content="self-player"> opt-out) must not show
-        two sets of playback controls. Grey out the three native read buttons
+        two sets of playback controls. Grey out the two native read buttons
         and explain on tap instead of silently doing nothing. */
     private void detectSelfPlayer(WebView view) {
         String js = "(function(){" +
@@ -381,7 +381,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void stopReading() {
         if (tts != null) tts.stopAll();
         safeJs("window.__tfStopAll&&window.__tfStopAll()");
-        ttsState = "朗读已停止";
+        ttsState = "双击正文朗读 · 朗读已停止";
         updateStatus();
     }
 

@@ -418,20 +418,32 @@
        per session instead of once per sentence. */
     var txt = s ? ('朗读中 · ' + (s.lang === 'zh' ? '中文' : 'English') +
                    ' · ' + RATE_LABELS[rateIdx])
-                 : '朗读已停止';
+                 : '双击正文朗读 · 朗读已停止';
     if (txt === lastStateText) return;
     lastStateText = txt;
     try { window.AndroidTts.onState(txt); } catch (e) {}
   }
 
-  /* ===================== 3b. click-to-read via caret position ============== */
-  /* A tap starts reading from the sentence under the caret. We resolve the tap to
-     a character offset with caretPositionFromPoint / caretRangeFromPoint, which
-     works even when the clicked paragraph contains nested <b>/<i>/<a> tags -- the
-     case where the old span-wrapping approach silently failed. The listener is
-     registered in the CAPTURE phase so a page's own bubble-phase click handler
-     (e.g. a table-of-contents toggle) cannot swallow the tap. No DOM mutation is
-     performed, so it is robust on every kind of content. */
+  /* =============== 3b. double-tap-to-read via caret position ============== */
+  /* v1.3.4: a SINGLE tap belongs to links and TOC jumps and must never start
+     reading. Only a deliberate double tap reads from the sentence under the
+     caret. We keep the caret-resolution machinery (caretPositionFromPoint /
+     caretRangeFromPoint) because it works with nested <b>/<i>/<a> tags without
+     mutating the DOM. We time the two taps ourselves instead of using 'dblclick':
+     Android WebView does not reliably fire dblclick for touch input, and the
+     native side now disables double-tap zoom so the gesture is ours. */
+  var _tap = { t: 0, x: -9999, y: -9999 };
+  function isDoubleTap(e) {
+    var now = Date.now ? Date.now() : (new Date()).getTime();
+    var x = e.clientX, y = e.clientY;
+    var ok = (now - _tap.t <= 320)
+          && Math.abs(x - _tap.x) <= 36
+          && Math.abs(y - _tap.y) <= 36;
+    _tap.t = now; _tap.x = x; _tap.y = y;
+    return ok;
+  }
+  function resetTap() { _tap.t = 0; }
+
   function buildNormMap(R) {
     /* Map every raw index of R to its index in the whitespace-collapsed view
        (same collapse as textOf: runs of whitespace -> one space, ends trimmed). */
@@ -483,14 +495,17 @@
   }
   function onCaretClick(e) {
     var t = e.target;
-    if (!t || !t.closest) return;
-    /* Don't hijack taps on links, form controls, our own bar, or a TOC.
-       A resolved DOCX TOC entry is an <a href="#..."> so the browser handles
-       the jump; unresolved ones are spans inside the nav and must stay silent
-       too -- tapping a TOC line must never start reading that line. */
+    if (!t || !t.closest) { resetTap(); return; }
+    /* Single tap on links, form controls, our own bar or a TOC: leave the
+       browser alone so the jump happens. Reset the tap clock too, otherwise
+       "tap a link, then tap body text" would look like a double tap. */
     if (t.closest('a, button, select, input, textarea, #__tf_tts_bar, '
-                  + 'nav, [data-tf-toc], .__tf_toc')) return;
-    if (!window.AndroidTts) return;
+                  + 'nav, [data-tf-toc], .__tf_toc')) { resetTap(); return; }
+    if (!window.AndroidTts) { resetTap(); return; }
+    /* First tap does NOTHING. That is the point: clicking a paragraph used to
+       read it aloud, which caused constant accidental reads and stole the
+       single tap from TOC navigation. */
+    if (!isDoubleTap(e)) return;
     var x = e.clientX, y = e.clientY;
     var node = null, off = 0;
     if (document.caretPositionFromPoint) {
@@ -518,6 +533,52 @@
     if (!s.chunks.length || found.idx < 0 || found.idx >= s.chunks.length) return;
     s.idx = found.idx;
     begin(found.lang, false);
+  }
+
+  /* v1.3.4: make every TOC entry a real SINGLE-tap jump. Resolved entries carry
+     href="#tf-sec-N" and the browser handles them natively. Two cases still
+     need help: (a) the converter could not resolve a target and emitted an <a>
+     without href; (b) the href points at an id that is not in the DOM. In both
+     cases match the entry text against document headings and scroll the best
+     one into view. This never reads aloud -- onCaretClick excludes the nav. */
+  function tocLabelKey(s) {
+    return (s || '').replace(/[.…·]{2,}[\s\S]*$/, '')
+                    .replace(/\s+\d+\s*$/, '')
+                    .replace(/\s+/g, ' ').trim();
+  }
+  function bindTocClicks() {
+    var navs = document.querySelectorAll('[data-tf-toc]');
+    for (var i = 0; i < navs.length; i++) {
+      (function (nav) {
+        nav.addEventListener('click', function (e) {
+          var t = e.target;
+          var a = (t && t.closest) ? t.closest('a') : null;
+          if (!a || !nav.contains(a)) return;
+          var href = a.getAttribute('href') || '';
+          if (href.charAt(0) === '#') {
+            if (document.getElementById(href.slice(1))) return;
+          } else if (href) {
+            return;
+          }
+          var key = tocLabelKey(a.textContent);
+          if (key.length < 2) return;
+          var hs = document.querySelectorAll('h1,h2,h3,h4,h5,h6,[id^="tf-sec-"]');
+          var best = null, bestScore = 0, j, hd, score;
+          for (j = 0; j < hs.length; j++) {
+            hd = tocLabelKey(hs[j].textContent);
+            if (hd.length < 2) continue;
+            score = (hd === key) ? 1000
+                  : (hd.indexOf(key) === 0 || key.indexOf(hd) === 0)
+                      ? 100 + Math.min(hd.length, key.length)
+                  : (hd.indexOf(key) >= 0) ? 50 : 0;
+            if (score > bestScore) { bestScore = score; best = hs[j]; }
+          }
+          if (!best || !best.scrollIntoView) return;
+          try { best.scrollIntoView({ block: 'start' }); }
+          catch (err) { best.scrollIntoView(); }
+        }, true);
+      })(navs[i]);
+    }
   }
 
   /* ===================== 4. blog-style reading bar ===================== */
@@ -793,11 +854,11 @@
     S.en.chunks = collected.en;
     if (!S.zh.chunks.length && !S.en.chunks.length) return;
     if (!pageHasOwnTts()) {
-      /* Tap-to-read: resolve the tap to a sentence via caret position, registered
-         in the capture phase so pages with their own click handlers (e.g. a TOC)
-         cannot swallow it. No DOM mutation, so it works on paragraphs with nested
-         tags where span-wrapping previously failed. */
+      /* v1.3.4: double-tap-to-read, still registered in the capture phase so a
+         page's own bubble-phase handler cannot swallow it. Single taps are
+         ignored, leaving links and TOC entries to jump natively. */
       document.addEventListener('click', onCaretClick, true);
+      bindTocClicks();
     }
     barReady = buildBar();
     if (barReady) render();
