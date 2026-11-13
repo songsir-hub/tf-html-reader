@@ -42,26 +42,26 @@ jobs:
         if: ${{ env.TF_READER_KEYSTORE_B64 == '' }}
         uses: actions/upload-artifact@v4
         with:
-          name: tf-reader-signing-key-bootstrap
+          name: songlang-reader-signing-key-bootstrap
           path: build/signing.keystore
           if-no-files-found: error
           retention-days: 1
 
       - name: Assert artifact exists and is a real APK
         run: |
-          test -s out/tf-html-reader.apk
-          unzip -t out/tf-html-reader.apk > /dev/null
-          unzip -l out/tf-html-reader.apk > apk-list.txt
+          test -s out/songlang-reader.apk
+          unzip -t out/songlang-reader.apk > /dev/null
+          unzip -l out/songlang-reader.apk > apk-list.txt
           grep -q 'classes.dex' apk-list.txt
           grep -q 'AndroidManifest.xml' apk-list.txt
           grep -q 'assets/tts_bridge.js' apk-list.txt
           grep -q 'META-INF/' apk-list.txt
-          sha256sum out/tf-html-reader.apk
+          sha256sum out/songlang-reader.apk
           cat apk-list.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tf-html-reader-apk
-          path: out/tf-html-reader.apk
+          name: songlang-reader-apk
+          path: out/songlang-reader.apk
           if-no-files-found: error

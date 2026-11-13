@@ -108,10 +108,10 @@ fi
 "$APKSIGNER" sign \
   --ks "$KS" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT/tf-html-reader.apk" "$BUILD/aligned.apk"
-"$APKSIGNER" verify --verbose "$OUT/tf-html-reader.apk"
+  --out "$OUT/songlang-reader.apk" "$BUILD/aligned.apk"
+"$APKSIGNER" verify --verbose "$OUT/songlang-reader.apk"
 echo "-- signing certificate --"
-"$APKSIGNER" verify --print-certs "$OUT/tf-html-reader.apk" | grep -E 'Signer|SHA-256|DN' || true
+"$APKSIGNER" verify --print-certs "$OUT/songlang-reader.apk" | grep -E 'Signer|SHA-256|DN' || true
 
 echo "== DONE =="
-ls -lh "$OUT/tf-html-reader.apk"
+ls -lh "$OUT/songlang-reader.apk"
