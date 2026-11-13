@@ -82,6 +82,7 @@ const body = el({
   querySelectorAll: function () { return allParagraphs; }
 });
 
+const docListeners = {};
 const document = {
   readyState: 'complete',
   head: el(),
@@ -90,7 +91,8 @@ const document = {
   getElementById: function (id) { return id === '__tf_tts_bar' ? bar : null; },
   getElementsByTagName: function () { return []; },
   querySelector: function () { return null; },
-  addEventListener: function () {}
+  querySelectorAll: function () { return []; },
+  addEventListener: function (t, fn) { docListeners[t] = fn; }
 };
 
 const calls = { speak: [], cancels: 0, states: [] };
@@ -119,6 +121,15 @@ setTimeout(function () {
     assert.strictEqual(typeof sandbox.__tfStart, 'function', 'bridge hooks missing');
     assert.strictEqual(typeof sandbox.__tfStopAll, 'function', 'stop hook missing');
     assert.ok(sandbox.speechSynthesis, 'speechSynthesis shim missing');
+
+    /* v1.3.4: a single tap must never start reading -- it belongs to links and
+       TOC jumps. The bridge registers its click listener in the capture phase. */
+    const beforeTap = calls.speak.length;
+    if (typeof docListeners.click === 'function') {
+      docListeners.click({ target: { closest: () => null }, clientX: 12, clientY: 12 });
+    }
+    assert.strictEqual(calls.speak.length, beforeTap,
+                       'a single tap must not start reading');
 
     /* start: a whole WINDOW is queued in one go */
     sandbox.__tfStart('zh');

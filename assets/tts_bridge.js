@@ -547,6 +547,7 @@
                     .replace(/\s+/g, ' ').trim();
   }
   function bindTocClicks() {
+    if (!document.querySelectorAll) return;   /* minimal DOM stubs / old hosts */
     var navs = document.querySelectorAll('[data-tf-toc]');
     for (var i = 0; i < navs.length; i++) {
       (function (nav) {
