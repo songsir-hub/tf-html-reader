@@ -245,6 +245,57 @@ setTimeout(function () {
     /* Clear the watchdog so the Node process exits immediately. */
     sandbox.__tfStopAll();
 
+    /* ---- scenario 2: the device ships no speech engine -------------------
+       The host then stops injecting the bridge entirely, but a stale page or a
+       manual injection could still load it. The bridge must bail out BEFORE it
+       publishes any hook, so no bar is built and nothing is ever spoken. */
+    const calls2 = { speak: 0, created: 0 };
+    const doc2 = {
+      readyState: 'complete',
+      head: el(),
+      body: el({ innerText: '正文', querySelectorAll: function () { return []; } }),
+      createElement: function () { calls2.created++; return el(); },
+      getElementById: function () { return null; },
+      getElementsByTagName: function () { return []; },
+      querySelector: function () { return null; },
+      querySelectorAll: function () { return []; },
+      addEventListener: function () {}
+    };
+    const enginelessTts = {
+      speak: function () { calls2.speak++; },
+      cancel: function () {}, pause: function () {}, resume: function () {},
+      getVoices: function () { return '[]'; }, setVoice: function () {},
+      onState: function () {},
+      isEnginePresent: function () { return false; }
+    };
+    const sandbox2 = {
+      document: doc2, console: console, JSON: JSON, Math: Math,
+      setTimeout: setTimeout, clearTimeout: clearTimeout,
+      addEventListener: function () {},
+      AndroidTts: enginelessTts
+    };
+    sandbox2.window = sandbox2;
+    vm.runInNewContext(src, sandbox2, { filename: 'tts_bridge.js' });
+    assert.strictEqual(typeof sandbox2.__ttsEvent, 'undefined',
+                       'no-engine: the bridge must not publish its event hook');
+    assert.strictEqual(typeof sandbox2.__tfReadAll, 'undefined',
+                       'no-engine: the bridge must not expose 朗读 to the toolbar');
+    assert.strictEqual(calls2.created, 0, 'no-engine: no reading bar is built');
+    assert.strictEqual(calls2.speak, 0, 'no-engine: nothing is spoken');
+
+    /* ---- scenario 3: the host flag is already set ---------------------- */
+    const sandbox3 = {
+      document: doc2, console: console, JSON: JSON, Math: Math,
+      setTimeout: setTimeout, clearTimeout: clearTimeout,
+      addEventListener: function () {},
+      AndroidTts: AndroidTts,
+      __tfTtsUnavailable: 'no-engine'
+    };
+    sandbox3.window = sandbox3;
+    vm.runInNewContext(src, sandbox3, { filename: 'tts_bridge.js' });
+    assert.strictEqual(typeof sandbox3.__ttsEvent, 'undefined',
+                       'flag set: the bridge must not start either');
+
     console.log('PASS: reader state machine (window=' + WINDOW +
                 ') | speaks=' + calls.speak.length +
                 ' cancels=' + calls.cancels +

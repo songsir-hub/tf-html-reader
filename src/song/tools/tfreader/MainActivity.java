@@ -101,6 +101,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
        out instead of two competing sets of playback controls. */
     private Button btnRead, btnStop;
     private boolean selfPlayerPage = false;
+    /* False when the device has no usable TTS engine at all. Then the reading
+       bridge is never injected into pages and the two read buttons disappear:
+       tapping into silence is worse than not offering the feature. */
+    private boolean ttsAvailable = true;
+    private boolean ttsNoticeShown = false;
     /* DocIndex is the common surface; on API 21+ it is a SafIndex (SAF tree the
        user picked), on API < 21 a FileIndex auto-located at /Books. safIndex is
        kept only so loadTree() can call the SAF-specific rebuild(). */
@@ -162,17 +167,23 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             safIndex = new SafIndex(getContentResolver());
             index = safIndex;
         }
+        /* Build the TTS bridge BEFORE the server: whether this device has a usable
+           speech engine decides whether pages receive the reading bridge at all.
+           A null bridge tells the server to serve pages bare, so no reading bar is
+           built and double-tap-to-read never binds. */
+        tts = new TtsBridge(this, web, this);
+        web.addJavascriptInterface(tts, "AndroidTts");
+        ttsAvailable = tts.isEnginePresent();
+
         try {
-            server = new LocalHttpServer(getContentResolver(), index, zips, bridgeJs);
+            server = new LocalHttpServer(getContentResolver(), index, zips,
+                    ttsAvailable ? bridgeJs : null);
             server.start();
             baseUrl = "http://127.0.0.1:" + server.getPort() + "/";
         } catch (Exception e) {
             Toast.makeText(this, "本地服务启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
-
-        tts = new TtsBridge(this, web, this);
-        web.addJavascriptInterface(tts, "AndroidTts");
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
         themeIdx = sp.getInt(KEY_THEME, 0);
@@ -394,8 +405,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void applySelfPlayerUi(boolean own) {
         selfPlayerPage = own;
         float a = own ? 0.4f : 1.0f;
-        if (btnRead != null) btnRead.setAlpha(a);
-        if (btnStop != null) btnStop.setAlpha(a);
+        /* When the device has no speech engine the buttons are already gone;
+           fading a GONE view would be pointless (and would look like a bug if
+           some future path made it visible again). */
+        if (btnRead != null && ttsAvailable) btnRead.setAlpha(a);
+        if (btnStop != null && ttsAvailable) btnStop.setAlpha(a);
     }
 
     /** A page that ships its own <audio> + speed control (or declares the
@@ -428,6 +442,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void stopReading() {
         if (tts != null) tts.stopAll();
         safeJs("window.__tfStopAll&&window.__tfStopAll()");
+        if (!ttsAvailable) return;   // never claim "double-tap to read" is possible
         ttsState = "双击正文朗读 · 朗读已停止";
         updateStatus();
     }
@@ -438,6 +453,21 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (t.equals(ttsState)) return;   // no TextView relayout when unchanged
         ttsState = t;
         updateStatus();
+    }
+
+    /** No usable speech engine: drop the reading controls for this whole session.
+        The server also stops injecting the bridge, so pages never build a bar. */
+    @Override
+    public void onTtsUnavailable(String reason) {
+        ttsAvailable = false;
+        if (btnRead != null) btnRead.setVisibility(View.GONE);
+        if (btnStop != null) btnStop.setVisibility(View.GONE);
+        if (ttsNoticeShown) return;
+        ttsNoticeShown = true;
+        ttsState = "本机无语音引擎 · 朗读已隐藏";
+        updateStatus();
+        Toast.makeText(this, "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
+                Toast.LENGTH_LONG).show();
     }
 
     private void updateStatus() {

@@ -1,6 +1,8 @@
 package song.tools.tfreader;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -26,6 +28,9 @@ public class TtsBridge {
 
     public interface StateListener {
         void onState(String text);
+        /** No usable on-device TTS engine (or it supports neither Chinese nor
+            English): the host should hide the reading UI entirely. */
+        void onTtsUnavailable(String reason);
     }
 
     private final Activity act;
@@ -33,6 +38,9 @@ public class TtsBridge {
     private final StateListener listener;
     private TextToSpeech tts;
     private volatile boolean ready = false;
+    /* True only when the device actually has a TTS engine we can use. Cheap API-19
+       boxes often ship none at all, so the reading UI must not be shown there. */
+    private volatile boolean enginePresent = false;
     private final List<String[]> waiting = new ArrayList<String[]>();
     private final Set<String> live = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
@@ -47,6 +55,14 @@ public class TtsBridge {
         this.act = act;
         this.web = web;
         this.listener = listener;
+        /* Detect an engine BEFORE constructing TextToSpeech: on a device with no
+           engine, construction only produces an error and a useless toast. Asking
+           the PackageManager is synchronous and works on API 19. */
+        enginePresent = detectEngine(act);
+        if (!enginePresent) {
+            notifyUnavailable("no-engine");
+            return;
+        }
         try {
             tts = new TextToSpeech(act.getApplicationContext(), new TextToSpeech.OnInitListener() {
                 public void onInit(int status) {
@@ -72,7 +88,20 @@ public class TtsBridge {
                             });
                         } catch (Throwable ignored) {}
                     } else {
-                        toast("系统语音引擎不可用，朗读功能将失效");
+                        /* An engine advertised itself but refuses to start (voice
+                           data wiped, package disabled). Treat it as absent so the
+                           UI hides the reading controls instead of tapping into
+                           silence. */
+                        enginePresent = false;
+                        notifyUnavailable("init-failed");
+                        return;
+                    }
+                    /* The engine exists but may ship no voice data at all: then
+                       both Chinese and English synthesis run silently. Warn once,
+                       but never hide the controls for this -- the page may be in
+                       a language our probe never asked about. */
+                    if (!languageUsable()) {
+                        toast("语音引擎未安装中/英文语音包，朗读可能无声");
                     }
                 }
             });
@@ -85,7 +114,9 @@ public class TtsBridge {
                 public void onError(String id, int code) { complete(id, "error", "synthesis-failed"); }
             });
         } catch (Exception e) {
-            toast("语音引擎初始化失败：" + e.getMessage());
+            enginePresent = false;
+            notifyUnavailable("init-error");
+            toast("语音引擎初始化失败，朗读功能已隐藏：" + e.getMessage());
         }
     }
 
@@ -304,6 +335,73 @@ public class TtsBridge {
         act.runOnUiThread(new Runnable() {
             public void run() { Toast.makeText(act, msg, Toast.LENGTH_LONG).show(); }
         });
+    }
+
+    /** True when the device has a TTS engine we can actually drive. Cheap API-19
+        boxes and bare Android builds often ship none at all; the host must then
+        hide the reading UI instead of letting every tap fail silently. */
+    @JavascriptInterface
+    public boolean isEnginePresent() { return enginePresent; }
+
+    /** Does ANY TextToSpeech engine exist on this device? Asked synchronously via
+        the PackageManager, which works on API 19 (unlike getEngines(), which is
+        API 14+ but only reports the default). A Settings fallback covers stripped
+        vendor ROMs whose engine never registered the intent filter. */
+    private static boolean detectEngine(Activity a) {
+        try {
+            Intent i = new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
+            List<ResolveInfo> r = a.getPackageManager().queryIntentServices(i, 0);
+            if (r != null && !r.isEmpty()) return true;
+        } catch (Throwable ignored) {}
+        try {
+            String synth = android.provider.Settings.Secure.getString(
+                    a.getContentResolver(), "tts_default_synth");
+            if (synth != null && synth.length() > 0) {
+                a.getPackageManager().getPackageInfo(synth, 0);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /** True when the engine reports at least one usable voice for the device
+        locale, Chinese or English. Advisory only: it drives a one-off toast, not
+        the hide/show decision (a page may be in a language we did not probe). */
+    private boolean languageUsable() {
+        if (tts == null) return false;
+        try {
+            Locale[] probes = { Locale.getDefault(), Locale.CHINA, Locale.US };
+            for (int i = 0; i < probes.length; i++) {
+                if (probes[i] == null) continue;
+                if (tts.isLanguageAvailable(probes[i]) >= TextToSpeech.LANG_AVAILABLE) return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            /* Probe itself unsupported on this build: assume it works. */
+            return true;
+        }
+    }
+
+    /** Tell both the page and the native UI that reading cannot work here, so the
+        bar is never built and the toolbar never offers a dead button. */
+    private void notifyUnavailable(final String reason) {
+        try {
+            act.runOnUiThread(new Runnable() {
+                public void run() {
+                    try {
+                        String r = q(reason);
+                        web.evaluateJavascript("window.__tfTtsUnavailable=" + r +
+                                ";if(window.__tfOnTtsUnavailable)window.__tfOnTtsUnavailable(" + r + ");",
+                                null);
+                    } catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable ignored) {}
+        if (listener != null) {
+            act.runOnUiThread(new Runnable() {
+                public void run() { listener.onTtsUnavailable(reason); }
+            });
+        }
     }
 
     public void shutdown() {

@@ -11,6 +11,15 @@
   'use strict';
   if (!window.AndroidTts) return;
 
+  /* 0. no-engine guard: when the device ships no speech engine the host stops
+     injecting this file at all and hides the read buttons. These two checks are
+     belt-and-braces for paths that inject by hand or serve a cached page. */
+  try {
+    if (window.__tfTtsUnavailable) return;
+    if (typeof window.AndroidTts.isEnginePresent === 'function' &&
+        window.AndroidTts.isEnginePresent() === false) return;
+  } catch (e) {}
+
   /* ============ 0. legacy WebView shims (Android 4.4 / Chromium 30-33) ======
      Android 4.4.4's WebView has no Element.closest / Element.matches, but the
      collectors, TOC binding and caret handling all rely on closest(). Without

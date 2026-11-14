@@ -54,6 +54,10 @@ public class LocalHttpServer {
     private final ZipIndex zips;
     private final FormatConverter conv;
     private final byte[] bridgeJs;
+    /* False when the device has no usable TTS engine. Pages are then served bare
+       -- no reading bar, no double-tap handler -- instead of a bar that fails on
+       every tap. */
+    private final boolean ttsEnabled;
     private final ExecutorService pool = Executors.newFixedThreadPool(6);
     private ServerSocket server;
     private Thread acceptThread;
@@ -70,7 +74,9 @@ public class LocalHttpServer {
         this.index = index;
         this.zips = zips;
         this.conv = new FormatConverter(cr, zips);
-        this.bridgeJs = bridgeJs;
+        /* A null bridge means the host found no speech engine: serve pages bare. */
+        this.ttsEnabled = bridgeJs != null && bridgeJs.length > 0;
+        this.bridgeJs = this.ttsEnabled ? bridgeJs : new byte[0];
     }
 
     public void start() throws IOException {
@@ -468,10 +474,11 @@ public class LocalHttpServer {
         }
         if (insert < 0) insert = 0;
         byte[] tag;
-        if (hasSelfPlayer(html)) {
-            /* The page declares its own <audio> player + speed control. Never
-               serve a second TTS bar. Still give a viewport baseline to pages
-               that lack one, because text zoom depends on it (v1.2.4). */
+        if (hasSelfPlayer(html) || !ttsEnabled) {
+            /* Either the page declares its own <audio> player + speed control, or
+               this device has no speech engine at all. Never serve the reading
+               bridge in that case. Still give a viewport baseline to pages that
+               lack one, because text zoom depends on it (v1.2.4). */
             tag = hasViewportMeta(html) ? NO_TAG : FIT_TAG;
         } else {
             tag = hasViewportMeta(html) ? BRIDGE_TAG : concat(FIT_TAG, BRIDGE_TAG);
