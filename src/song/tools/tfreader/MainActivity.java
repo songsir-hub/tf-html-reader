@@ -464,9 +464,15 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (btnStop != null) btnStop.setVisibility(View.GONE);
         if (ttsNoticeShown) return;
         ttsNoticeShown = true;
-        ttsState = "本机无语音引擎 · 朗读已隐藏";
+        /* Older devices are excluded on purpose, so say so instead of blaming a
+           missing engine the user may have just installed. */
+        boolean legacyNoTts = "legacy-no-tts".equals(reason);
+        ttsState = legacyNoTts ? "老机版不提供朗读" : "本机无语音引擎 · 朗读已隐藏";
         updateStatus();
-        Toast.makeText(this, "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
+        Toast.makeText(this,
+                legacyNoTts
+                        ? "老机版不提供朗读功能，请使用点读音频"
+                        : "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
                 Toast.LENGTH_LONG).show();
     }
 

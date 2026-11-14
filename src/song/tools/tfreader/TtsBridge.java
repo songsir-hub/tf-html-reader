@@ -55,6 +55,16 @@ public class TtsBridge {
         this.act = act;
         this.web = web;
         this.listener = listener;
+        /* Android 4.4 and older are out of scope for reading aloud (user decision,
+           2026-11-14). The only engine that can legally ship on the card (eSpeak NG
+           1.51.1) installs there but cannot run, and those boxes have no system
+           engine either. Do not gate this on detectEngine(): a half-installed
+           engine would bring back 朗读 / 停止 buttons that do nothing. */
+        if (android.os.Build.VERSION.SDK_INT < 21) {
+            enginePresent = false;
+            notifyUnavailable("legacy-no-tts");
+            return;
+        }
         /* Detect an engine BEFORE constructing TextToSpeech: on a device with no
            engine, construction only produces an error and a useless toast. Asking
            the PackageManager is synchronous and works on API 19. */
