@@ -514,6 +514,17 @@ public class LocalHttpServer {
     }
 
     private long lengthOf(Uri u) {
+        /* Legacy (API < 21) serves file:// Uris produced by FileIndex.
+           ContentResolver.openAssetFileDescriptor() reports UNKNOWN_LENGTH for
+           the file scheme, which would disable Range/206 -- and NCE audio needs
+           Range to seek. Read the length straight off the filesystem instead.
+           content:// Uris (the API 21+ SAF path) never enter this branch. */
+        try {
+            if ("file".equals(u.getScheme())) {
+                java.io.File f = new java.io.File(u.getPath());
+                return f.isFile() ? f.length() : -1;
+            }
+        } catch (Throwable ignored) {}
         AssetFileDescriptor afd = null;
         try {
             afd = cr.openAssetFileDescriptor(u, "r");
