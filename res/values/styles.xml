@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default (old devices, API 19-20): Holo. Theme.Material is unavailable below
+     API 21, so the legacy build gets Holo.Light.NoActionBar. -->
+<resources>
+    <style name="AppTheme" parent="android:Theme.Holo.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- API 21+: Material theme. Overrides the Holo default in res/values for the
+     main (minSdk 24) build, keeping the modern look on current devices. -->
+<resources>
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1195,7 +1195,7 @@ public class FormatConverter {
 
     static String decodeUrl(String s) {
         if (s == null) return null;
-        return SafIndex.decode(s);
+        return DocUtil.decode(s);
     }
 
     /** Best-effort display title from a filename (drops the extension). */

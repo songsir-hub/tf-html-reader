@@ -11,6 +11,53 @@
   'use strict';
   if (!window.AndroidTts) return;
 
+  /* ============ 0. legacy WebView shims (Android 4.4 / Chromium 30-33) ======
+     Android 4.4.4's WebView has no Element.closest / Element.matches, but the
+     collectors, TOC binding and caret handling all rely on closest(). Without
+     these shims one call would throw and silently kill the whole bridge. Only
+     installed when the native method is missing, so modern devices are untouched. */
+  if (typeof Element !== 'undefined' && !Element.prototype.matches) {
+    Element.prototype.matches =
+      Element.prototype.msMatchesSelector ||
+      Element.prototype.webkitMatchesSelector ||
+      function (sel) {
+        var n = this, all, i;
+        if (!n || n.nodeType !== 1) return false;
+        try { all = (n.parentNode || document).querySelectorAll(sel); }
+        catch (e) { return false; }
+        for (i = 0; i < all.length; i++) { if (all[i] === n) return true; }
+        return false;
+      };
+  }
+  if (typeof Element !== 'undefined' && !Element.prototype.closest) {
+    Element.prototype.closest = function (sel) {
+      var el = this;
+      while (el && el.nodeType === 1) {
+        if (el.matches && el.matches(sel)) return el;
+        el = el.parentNode;
+      }
+      return null;
+    };
+  }
+  /* Does this WebView understand CSS custom properties? Android 4.4 does not.
+     The reading-bar CSS below is written as var(--tf-*, fallback); without
+     custom-property support every such declaration is dropped and the bar
+     renders unstyled. */
+  function cssVarSupported() {
+    try {
+      return !!(window.CSS && typeof window.CSS.supports === 'function' &&
+                window.CSS.supports('color', 'var(--tf-probe)'));
+    } catch (e) { return false; }
+  }
+  /* Rewrite var(--x, fallback) to the literal fallback for engines that lack
+     custom properties. A var() with no fallback becomes 'inherit'. */
+  function inlineCssVars(css) {
+    if (cssVarSupported()) return css;
+    return css
+      .replace(/var\(\s*--[A-Za-z0-9_-]+\s*,\s*([^)]*)\)/g, '$1')
+      .replace(/var\(\s*--[A-Za-z0-9_-]+\s*\)/g, 'inherit');
+  }
+
   /* ===================== 1. Web Speech API shim ===================== */
   var map = {}, seq = 0, currentId = null, pausedU = null;
 
@@ -251,7 +298,11 @@
          above is not enough -- the TOC entries are <a>/<span>, and any <p>
          inside a nav (e.g. a hand-written HTML book TOC) would still be
          collected and read aloud as if it were body text. */
-      if (el.closest && el.closest('nav, [data-tf-toc], .__tf_toc')) continue;
+      /* Old WebViews may reject the selector list inside closest(); a thrown
+         exception here would abort collection for the whole page. */
+      try {
+        if (el.closest && el.closest('nav, [data-tf-toc], .__tf_toc')) continue;
+      } catch (e) {}
       /* Dedupe nested collection: if any SELECTED ancestor of this node has
          already been collected, its textOf already contains this node's text,
          so skipping here is what actually prevents "first paragraph twice"
@@ -709,7 +760,7 @@
     var head = document.head || document.documentElement;
     var style = document.createElement('style');
     style.id = '__tf_tts_style';
-    style.textContent = CSS;
+    style.textContent = inlineCssVars(CSS);
     head.appendChild(style);
 
     var bar = document.createElement('div');
@@ -931,7 +982,10 @@
   window.__nativeReadStop = function () { stopAll(); };
 
   function init() {
-    if (document.body && document.body.getAttribute('data-tf-dir') === '1') return;
+    /* Old WebViews can throw on any of the DOM APIs above; never let that
+       exception escape and abort the host page's own scripts. */
+    try {
+      if (document.body && document.body.getAttribute('data-tf-dir') === '1') return;
     /* Prefer the blog article body, then the ebook <main> (which holds the
        foreword paragraphs that live as direct children BEFORE the first
        <article>), then a bare <article>, then the whole document. The old order
@@ -954,6 +1008,7 @@
     }
     barReady = buildBar();
     if (barReady) render();
+    } catch (e) { /* legacy WebView: keep the host page alive */ }
   }
   /* Give an in-page blog-tts.js time to render its own bar before we decide. */
   function boot() { if (!pageHasOwnTts()) init(); }

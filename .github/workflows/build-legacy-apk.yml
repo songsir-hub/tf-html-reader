@@ -1,0 +1,62 @@
+name: Build Legacy APK (Android 4.4 / API 19)
+
+# Deliberately NOT triggered by push to main: the main build already covers
+# every push. This one runs on demand so a legacy package can be produced for
+# the Android 4.4 trial without touching the minSdk of the main APK.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'legacy*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Same fixed signing key as the main build, so the legacy package can be
+      # installed over (and reinstalled from) the main one without a cert clash.
+      TF_READER_KEYSTORE_B64: ${{ secrets.TF_READER_KEYSTORE_B64 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          ls -d /usr/local/lib/android/sdk/build-tools/*/ 2>/dev/null || true
+          ls -d /usr/local/lib/android/sdk/platforms/android-*/ 2>/dev/null || true
+
+      - name: Reader state machine smoke test
+        run: node tests/tts_state_smoke.js
+
+      - name: Build legacy unsigned -> signed APK
+        run: bash build-legacy-apk.sh
+
+      - name: Assert artifact exists and is a real APK
+        run: |
+          test -s out/boya-reader-legacy.apk
+          unzip -t out/boya-reader-legacy.apk > /dev/null
+          unzip -l out/boya-reader-legacy.apk > apk-list.txt
+          grep -q 'classes.dex' apk-list.txt
+          grep -q 'AndroidManifest.xml' apk-list.txt
+          grep -q 'assets/tts_bridge.js' apk-list.txt
+          grep -q 'META-INF/' apk-list.txt
+          sha256sum out/boya-reader-legacy.apk
+          cat apk-list.txt
+
+      - name: Upload legacy APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: boya-reader-legacy-apk
+          path: out/boya-reader-legacy.apk
+          if-no-files-found: error

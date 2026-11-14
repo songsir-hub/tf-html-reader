@@ -42,6 +42,7 @@ import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -100,7 +101,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
        out instead of two competing sets of playback controls. */
     private Button btnRead, btnStop;
     private boolean selfPlayerPage = false;
-    private SafIndex index;
+    /* DocIndex is the common surface; on API 21+ it is a SafIndex (SAF tree the
+       user picked), on API < 21 a FileIndex auto-located at /Books. safIndex is
+       kept only so loadTree() can call the SAF-specific rebuild(). */
+    private DocIndex index;
+    private SafIndex safIndex = null;
+    private final boolean legacy = Build.VERSION.SDK_INT < 21;
     private ZipIndex zips;
     private LocalHttpServer server;
     private TtsBridge tts;
@@ -139,8 +145,23 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         buildUi();
 
         bridgeJs = readAsset("tts_bridge.js");
-        index = new SafIndex(getContentResolver());
         zips = new ZipIndex(getContentResolver(), getCacheDir());
+        if (legacy) {
+            /* API 19: no SAF picker. Auto-locate /Books on the storage root and
+               serve it directly via java.io.File (legacy external-storage model). */
+            File books = locateBooksDir();
+            if (books != null) {
+                index = new FileIndex(books);
+            } else {
+                /* Books not found: serve an empty index and tell the user. */
+                index = new FileIndex(getCacheDir());
+                Toast.makeText(this, "未找到存储卡根目录的 Books 文件夹，请创建后重启",
+                        Toast.LENGTH_LONG).show();
+            }
+        } else {
+            safIndex = new SafIndex(getContentResolver());
+            index = safIndex;
+        }
         try {
             server = new LocalHttpServer(getContentResolver(), index, zips, bridgeJs);
             server.start();
@@ -170,7 +191,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            volume root -- Android 11+ refuses that grant and ColorOS greets them
            with "无法使用此文件夹" plus a disabled confirm button. Show our own
            one-line rule first, then open the picker inside a real folder. */
-        if (restored != null) {
+        if (legacy) {
+            /* No picker on old devices: the index was already built from /Books. */
+            loadLegacyIndex();
+        } else if (restored != null) {
             treeGranted = true;
             pendingRestore = lastPage;
             loadTree(restored, false);
@@ -216,6 +240,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
         addButton(bar, "选目录", new View.OnClickListener() {
             public void onClick(View v) {
+                /* Legacy (API < 21) has no picker: the app auto-reads /Books, so
+                   pressing 选目录 just re-states that and lets the user retry. */
+                if (legacy) {
+                    toast("老机版自动读取存储卡根目录的 Books 文件夹");
+                    return;
+                }
                 /* Keep the same guidance if the user dismissed the first-run
                    dialog and later presses 选目录 by hand. */
                 if (treeGranted) pickFolder(); else showFirstRunGuide();
@@ -634,12 +664,73 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         loadTree(tree, true);
     }
 
+    /* ===================== Legacy (API < 21): auto-locate /Books ============= */
+    /** Scan the storage roots for a /Books directory. Android 4.4.4 has no SAF
+        picker (API 21+), so the app just reads the shared external card directly.
+        The NCE card package ships its NCE system at /Books/nce, i.e. a subfolder. */
+    private File locateBooksDir() {
+        for (File root : storageRoots()) {
+            File books = new File(root, "Books");
+            if (books.isDirectory()) return books;
+        }
+        return null;
+    }
+
+    /** Candidate storage roots: the default external dir plus every /storage/NN
+        or /storage/emulated/NN (removable SD cards). On 4.4.4 these are readable
+        as plain java.io.File paths. */
+    private File[] storageRoots() {
+        List<File> roots = new ArrayList<File>();
+        try {
+            File d = android.os.Environment.getExternalStorageDirectory();
+            if (d != null && d.isDirectory()) roots.add(d);
+        } catch (Throwable ignored) {}
+        File storage = new File("/storage");
+        if (storage.isDirectory()) {
+            String[] names = storage.list();
+            if (names != null) {
+                for (String n : names) {
+                    File v = new File(storage, n);
+                    if (v.isDirectory()) roots.add(v);
+                }
+            }
+        }
+        return roots.toArray(new File[0]);
+    }
+
+    /** Legacy: the index was already built from /Books in onCreate; just refresh
+        the status line and open the reader root (server prefers index.legacy.html
+        when present). */
+    private void loadLegacyIndex() {
+        indexedInfo = "正在读取 Books…";
+        updateStatus();
+        new Thread(new Runnable() {
+            public void run() {
+                final int n = index.size();
+                final String lib = index.getLibraryLabel();
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        resetBackStage();
+                        int pdfs = index.getPdfCount();
+                        libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
+                        indexedInfo = "已索引 " + n + " 个文件"
+                                + (pdfs > 0 ? " · PDF " + pdfs + " 个需转换" : "");
+                        updateStatus();
+                        if (n == 0) toast("Books 目录没有读取到文件，请放入读物后重启");
+                        stopReading();
+                        web.loadUrl(baseUrl);
+                    }
+                });
+            }
+        }, "tf-legacy-index").start();
+    }
+
     private void loadTree(final Uri tree, final boolean reload) {
         indexedInfo = "正在扫描目录…";
         updateStatus();
         new Thread(new Runnable() {
             public void run() {
-                index.rebuild(tree);
+                safIndex.rebuild(tree);
                 zips.clear();
                 final int n = index.size();
                 final String lib = index.getLibraryLabel();
@@ -662,7 +753,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                             pendingRestore = null;
                             boolean exists = false;
                             for (String f : index.getHtmlFiles()) {
-                                String enc = SafIndex.encodePath(f);
+                                String enc = DocUtil.encodePath(f);
                                 if (enc.equals(want) || want.startsWith(enc + "/")) { exists = true; break; }
                             }
                             if (exists) {
@@ -748,7 +839,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 if (pos < 0 || pos >= shown.size()) return;
                 stopReading();
                 resetBackStage();
-                web.loadUrl(baseUrl + SafIndex.encodePath(shown.get(pos)));
+                web.loadUrl(baseUrl + DocUtil.encodePath(shown.get(pos)));
             }
         });
     }

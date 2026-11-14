@@ -3,6 +3,7 @@ package song.tools.tfreader;
 import android.content.ContentResolver;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
+import android.os.Build;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
@@ -49,7 +50,7 @@ public class LocalHttpServer {
              "img{max-width:100%;height:auto}</style>").getBytes();
 
     private final ContentResolver cr;
-    private final SafIndex index;
+    private final DocIndex index;
     private final ZipIndex zips;
     private final FormatConverter conv;
     private final byte[] bridgeJs;
@@ -58,8 +59,12 @@ public class LocalHttpServer {
     private Thread acceptThread;
     private volatile boolean running = true;
     private int port = -1;
+    /* On API < 21 the reader auto-locates /Books and serves NCE from a legacy
+       ES5 page (index.legacy.html). Prefer that page over index.html so old
+       WebViews never receive modern ES6 / CSS-var content. */
+    private final boolean legacy = Build.VERSION.SDK_INT < 21;
 
-    public LocalHttpServer(ContentResolver cr, SafIndex index, ZipIndex zips,
+    public LocalHttpServer(ContentResolver cr, DocIndex index, ZipIndex zips,
                            byte[] bridgeJs) {
         this.cr = cr;
         this.index = index;
@@ -123,7 +128,7 @@ public class LocalHttpServer {
                         h.substring(c + 1).trim());
             }
 
-            String rel = SafIndex.decode(raw);
+            String rel = DocUtil.decode(raw);
             while (rel.startsWith("/")) rel = rel.substring(1);
 
             if (rel.equals("__tts_bridge.js")) {
@@ -144,6 +149,8 @@ public class LocalHttpServer {
 
             if (rel.length() == 0 || rel.endsWith("/")) {
                 String candidate = rel + "index.html";
+                /* Legacy (API < 21): prefer the ES5-transpiled page if present. */
+                if (legacy && index.exists(rel + "index.legacy.html")) candidate = rel + "index.legacy.html";
                 if (index.exists(candidate)) rel = candidate;
                 else { directoryListing(out, method, rel); return; }
             }
@@ -155,7 +162,7 @@ public class LocalHttpServer {
                 if (c == null) { notFound(out, method); return; }
                 byte[] data = zips.readEntry(c, split[1]);
                 if (data == null) { notFound(out, method); return; }
-                String mime = SafIndex.mimeOf(split[1]);
+                String mime = DocUtil.mimeOf(split[1]);
                 /* Some EPUBs name their chapters .xml (or give them no known
                    suffix) even though the bytes are XHTML. Serving those as
                    application/xml makes the WebView show an XML tree instead of
@@ -240,7 +247,7 @@ public class LocalHttpServer {
             }
             if (u == null) { notFound(out, method); return; }
 
-            String mime = SafIndex.mimeOf(rel);
+            String mime = DocUtil.mimeOf(rel);
             boolean isHtml = mime.equals("text/html");
 
             if (isHtml) {
@@ -334,7 +341,7 @@ public class LocalHttpServer {
             sb.append("<p>共 ").append(all.size()).append(" 个页面</p><ul>");
             for (String rel : all) {
                 if (dir.length() > 0 && !rel.startsWith(dir)) continue;
-                sb.append("<li><a href=\"/").append(SafIndex.encodePath(rel))
+                sb.append("<li><a href=\"/").append(DocUtil.encodePath(rel))
                   .append("\">").append(escapeHtml(rel)).append("</a></li>");
             }
             sb.append("</ul>");
