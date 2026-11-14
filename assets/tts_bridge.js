@@ -116,17 +116,50 @@
     en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' }
   };
 
-  function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
-  function detectLang(text) {
-    var cjk = 0, latin = 0, i, ch;
-    for (i = 0; i < text.length; i++) {
-      ch = text.charAt(i);
-      if (ch >= '\u4e00' && ch <= '\u9fff') cjk++;
-      else if (ch >= '\u3400' && ch <= '\u4dbf') cjk++;
-      else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) latin++;
+  /* Per-language play-button label. The reading bar groups every non-Chinese
+     script (Japanese / Korean / Cyrillic / Greek / Latin) into one bucket, so the
+     label reflects whatever locales that bucket actually contains instead of a
+     hard-coded "English". */
+  var LANG_NAME = {
+    'zh-CN': '读中文', 'en-US': 'Read English', 'ja-JP': '日本語', 'ko-KR': '한국어',
+    'fr-FR': 'Français', 'de-DE': 'Deutsch', 'ru-RU': 'Русский',
+    'es-ES': 'Español', 'el-GR': 'Ελληνικά'
+  };
+  function sessLabel(lang) {
+    var chunks = S[lang].chunks, seen = {}, order = [], i;
+    for (i = 0; i < chunks.length; i++) {
+      var l = chunks[i].lang || (lang === 'zh' ? 'zh-CN' : 'en-US');
+      if (!seen[l]) { seen[l] = true; order.push(l); }
     }
-    if (cjk + latin < 4) return 'zh';
-    return cjk > latin ? 'zh' : 'en';
+    if (order.length === 1) return LANG_NAME[order[0]] || (lang === 'zh' ? '读中文' : 'Read');
+    return (lang === 'zh' ? '读 ' : 'Read ') + order.length + ' 种语言';
+  }
+
+  function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
+  /* Detect the dominant script of a paragraph and return a BCP-47 locale tag so
+     the native TTS engine can pick the matching voice. Japanese / Korean / Cyrillic
+     / Greek each get their own tag; Latin falls back to en-US. A Chinese paragraph
+     that merely contains a Latin word still reads as zh-CN. */
+  function detectLocale(text) {
+    var hira = 0, kana = 0, hang = 0, cjk = 0, cyr = 0, gre = 0, lat = 0, i, ch, c;
+    for (i = 0; i < text.length; i++) {
+      ch = text.charAt(i); c = text.charCodeAt(i);
+      if (c >= 0x3040 && c <= 0x309f) hira++;            /* hiragana */
+      else if (c >= 0x30a0 && c <= 0x30ff) kana++;        /* katakana */
+      else if (c >= 0xac00 && c <= 0xd7a3) hang++;        /* hangul syllables */
+      else if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) cjk++;
+      else if (c >= 0x0400 && c <= 0x04ff) cyr++;         /* cyrillic */
+      else if (c >= 0x0370 && c <= 0x03ff) gre++;         /* greek */
+      else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) lat++;
+    }
+    if (hira + kana > 0) return 'ja-JP';
+    if (hang > 0) return 'ko-KR';
+    if (cyr > 0) return 'ru-RU';
+    if (gre > 0) return 'el-GR';
+    if (cjk > lat) return 'zh-CN';
+    if (lat > 0) return 'en-US';
+    if (cjk > 0) return 'zh-CN';
+    return 'zh-CN';
   }
   function hardSplit(s) {
     var out = [], buf = '', i, ch;
@@ -234,13 +267,14 @@
       el.setAttribute('data-tf-collected', '1');
       el._tfIsCollected = true;
       var chunks = splitText(t);
-      var target = detectLang(t) === 'en' ? en : zh;
+      var loc = detectLocale(t);
+      var target = (loc === 'zh-CN') ? zh : en;
       var _pos = 0;
       for (var j = 0; j < chunks.length; j++) {
         var _ct = chunks[j];
         var _cstart = _pos, _cend = _pos + _ct.length;
         _pos = _cend;
-        target.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend });
+        target.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend, lang: loc });
       }
     }
     if (!zh.length && !en.length) {
@@ -248,8 +282,9 @@
       var txt = (root.innerText || root.textContent || '').replace(/\s+/g, ' ').trim();
       var parts = splitText(txt);
       for (var m = 0; m < parts.length; m++) {
-        var t2 = detectLang(parts[m]) === 'en' ? en : zh;
-        t2.push({ text: parts[m], el: null });
+        var loc2 = detectLocale(parts[m]);
+        var t2 = (loc2 === 'zh-CN') ? zh : en;
+        t2.push({ text: parts[m], el: null, lang: loc2 });
       }
     }
     return { zh: dedupeChunks(zh), en: dedupeChunks(en) };
@@ -290,12 +325,16 @@
     S.zh.nextIdx = 0; S.en.nextIdx = 0;
     clearMark(S.zh); clearMark(S.en);
     render(); notifyState();
+    applyScreenLock();
+    hideBar();
   }
-  function pauseSession() { killEngine(); render(); notifyState(); }
+  function pauseSession() { killEngine(); applyScreenLock(); render(); notifyState(); }
 
   function makeUtt(s, idx) {
     var u = new Utterance(s.chunks[idx].text);
-    u.lang = s.lang === 'zh' ? 'zh-CN' : 'en-US';
+    /* Per-chunk locale wins: a Japanese / Korean / Russian sentence routed into
+       the non-English bucket still speaks with its own voice, not zh-CN. */
+    u.lang = s.chunks[idx].lang || (s.lang === 'zh' ? 'zh-CN' : 'en-US');
     u.rate = RATES[rateIdx];
     return u;
   }
@@ -327,10 +366,13 @@
   }
   function begin(lang, fromStart) {
     killEngine();
+    applyScreenLock();
+    showBar();
     var s = S[lang];
-    if (!s.chunks.length) return;
+    if (!s.chunks.length) { applyScreenLock(); return; }
     if (fromStart || s.idx >= s.chunks.length) s.idx = 0;
     s.playing = true; s.gen++;
+    applyScreenLock();
     resetQueue(s);
     fillWindow(s);
     if (!s.queue.length) { finish(s); return; }
@@ -365,6 +407,8 @@
   function finish(s) {
     s.playing = false; s.queue = []; clearStuck(s); clearMark(s);
     render(); notifyState();
+    applyScreenLock();
+    hideBar();
   }
   /* Only the head advances. killEngine() empties the queue, so a late callback
      from a cancelled utterance can never match and resurrect playback. */
@@ -603,9 +647,10 @@
     '.__tf_now{font-size:12px;color:var(--tf-bar-fg,#7a715f);flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
     '.__tf_active{background:var(--tf-hl,#fdf3d8)!important;box-shadow:inset 3px 0 0 #b4402f}' +
-    /* No !important here: pages with their own fixed-height body (NCE-style
-       readers) must keep their layout instead of being forced into ours. */
-    'body{padding-bottom:96px}';
+    '.__tf_scoff{font:12px/1.2 inherit;padding:4px 9px;border-radius:5px;cursor:pointer;' +
+      'border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff);' +
+      'color:var(--tf-bar-fg,#2b3440);white-space:nowrap;margin-left:2px}' +
+    '.__tf_scoff.on{background:var(--tf-accent,#e9e0cc);color:var(--tf-bar-fg,#2f4a63);font-weight:600}';
 
   /* Only a bar that actually rendered counts. A page may reference blog-tts.js
      that 404s on the TF card; in that case we must still provide our own bar. */
@@ -675,43 +720,26 @@
       html += '<option value="' + i + '"' + (i === rateIdx ? ' selected' : '') + '>' + RATE_LABELS[i] + '</option>';
     }
     html += '</select><label for="__tf_voice">音色 / Voice</label><select id="__tf_voice">' +
-            '<option value="">自动 / Auto</option></select></div>';
+            '<option value="">自动 / Auto</option></select>' +
+            '<button type="button" id="__tf_screenoff" class="__tf_scoff" ' +
+            'title="开启后允许息屏听书，点击屏幕即可唤醒">息屏播放</button></div>';
 
     var keys = ['zh', 'en'];
     for (var k = 0; k < keys.length; k++) {
       var lang = keys[k];
       if (!S[lang].chunks.length) continue;
       html += '<div class="__tf_sess" data-lang="' + lang + '">' +
-        '<button type="button" class="__tf_play">' + LABEL[lang].play + '</button>' +
+        '<button type="button" class="__tf_play">' + sessLabel(lang) + '</button>' +
         '<span class="__tf_prog"><i></i></span>' +
         '<button type="button" class="__tf_stop">' + LABEL[lang].stop + '</button>' +
         '<span class="__tf_now"></span></div>';
     }
     bar.innerHTML = html;
     document.body.appendChild(bar);
-
-    /* v1.2.8: the chapter bar (#__tf_chapnav) now sits at the bottom too. To keep
-       both bars visible we stack the TTS bar directly above it: lift the TTS bar
-       by the chapter bar's height and grow the body's bottom padding to clear both.
-       This only matters on EPUB chapter pages (which carry the chapter bar); plain
-       HTML/DOCX/MD pages have no chapter bar, so the TTS bar stays at bottom:0. */
-    (function stackWithChapnav() {
-      var chap = document.getElementById('__tf_chapnav');
-      if (!chap) return;
-      var chH = chap.offsetHeight || 58;
-      bar.style.bottom = chH + 'px';
-      var barH = bar.offsetHeight || 96;
-      document.body.style.paddingBottom = (chH + barH) + 'px';
-    })();
-    if (window.requestAnimationFrame) {
-      window.requestAnimationFrame(function () {
-        var chap = document.getElementById('__tf_chapnav');
-        if (!chap) return;
-        var chH = chap.offsetHeight || 58;
-        bar.style.bottom = chH + 'px';
-        document.body.style.paddingBottom = (chH + (bar.offsetHeight || 96)) + 'px';
-      });
-    }
+    /* v1.3.7: the bar starts hidden and is only shown while a session is reading
+       (showBar). Its on-screen geometry is computed in layoutBar(), so we reserve
+       no space here. */
+    bar.style.display = 'none';
 
     var speedSel = bar.querySelector('#__tf_speed');
     speedSel.addEventListener('change', function () {
@@ -720,6 +748,8 @@
 
     var voiceSel = bar.querySelector('#__tf_voice');
     voiceSel.addEventListener('change', function () { setVoice(voiceSel.value); });
+    var screenBtn = bar.querySelector('#__tf_screenoff');
+    if (screenBtn) screenBtn.addEventListener('click', screenOffClick);
     /* The native TTS engine initializes asynchronously, so voices are usually not
        ready when this bar is first built. Fill now (possibly empty), refresh when
        the engine reports ready, and poll briefly in case init is still pending. */
@@ -740,7 +770,64 @@
         host.querySelector('.__tf_stop').addEventListener('click', function () { stopAll(); });
       })(sessEls[n]);
     }
+    hideBar();
     return true;
+  }
+  /* v1.3.7: the bar is hidden by default. layoutBar() stacks it above the chapter
+     nav when present; showBar() reveals it and runs layoutBar; hideBar() hides it
+     and shrinks the body's bottom padding back to just the chapter-nav height (or
+     0 when there is none). */
+  function layoutBar() {
+    var bar = document.getElementById('__tf_tts_bar');
+    if (!bar) return;
+    var chap = document.getElementById('__tf_chapnav');
+    var chH = chap ? (chap.offsetHeight || 58) : 0;
+    bar.style.bottom = chH + 'px';
+    document.body.style.paddingBottom = (chH + (bar.offsetHeight || 96)) + 'px';
+  }
+  function showBar() {
+    var bar = document.getElementById('__tf_tts_bar');
+    if (!bar) return;
+    bar.style.display = 'block';
+    layoutBar();
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(function () {
+        var b = document.getElementById('__tf_tts_bar');
+        if (b && b.style.display !== 'none') layoutBar();
+      });
+    }
+  }
+  function resetBodyPad() {
+    var chap = document.getElementById('__tf_chapnav');
+    document.body.style.paddingBottom = chap ? (chap.offsetHeight || 58) + 'px' : '0px';
+  }
+  function hideBar() {
+    var bar = document.getElementById('__tf_tts_bar');
+    if (bar) bar.style.display = 'none';
+    resetBodyPad();
+  }
+  /* ===================== 3c. keep-screen-on during reading =====================
+     Default: while a session is reading, the screen stays on so the user can follow
+     along (FLAG_KEEP_SCREEN_ON on the activity window). The "息屏播放" (screen-off
+     playback) toggle lets the user allow the screen to turn off while listening
+     only; tapping the screen wakes it again (system-native behaviour). */
+  var screenOffPlayback = false;
+  function applyScreenLock() {
+    var playing = S.zh.playing || S.en.playing;
+    var keepOn = playing && !screenOffPlayback;
+    try {
+      if (window.AndroidTts && window.AndroidTts.setScreenLock)
+        window.AndroidTts.setScreenLock(keepOn);
+    } catch (e) {}
+  }
+  function screenOffClick() {
+    screenOffPlayback = !screenOffPlayback;
+    var btn = document.getElementById('__tf_screenoff');
+    if (btn) {
+      btn.textContent = screenOffPlayback ? '息屏播放 ✓' : '息屏播放';
+      btn.className = screenOffPlayback ? '__tf_scoff on' : '__tf_scoff';
+    }
+    applyScreenLock();
   }
   /* Write to the DOM only when the value actually changed. Rewriting innerHTML
      on every sentence invalidates layout and shows up as scroll jank. */
@@ -805,8 +892,10 @@
     var lang = _seqLangs[_seqPos];
     var s = S[lang];
     killEngine();
+    showBar();
     if (fromStart) s.idx = 0;
     s.playing = true; s.gen++;
+    applyScreenLock();
     s._isSeq = true; s._seqPos = _seqPos;
     resetQueue(s);
     fillWindow(s);
@@ -832,9 +921,11 @@
   }
   function finishDefault() {
     var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
-    if (!active) { render(); return; }
+    if (!active) { render(); applyScreenLock(); hideBar(); return; }
     active.playing = false; active.queue = []; clearStuck(active); clearMark(active);
     render(); notifyState();
+    applyScreenLock();
+    hideBar();
   }
   window.__nativeReadPage = function () { window.__tfStart('zh'); };
   window.__nativeReadStop = function () { stopAll(); };

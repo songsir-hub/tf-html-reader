@@ -304,7 +304,8 @@ public class LocalHttpServer {
             writeStream(out, method, partial ? 206 : 200,
                     partial ? "Partial Content" : "OK", withCharset(mime),
                     bounded, count, partial ? start : -1, partial ? end : -1, total, extra);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            android.util.Log.e("LocalHttpServer", "request handling failed", e);
         } finally {
             if (in != null) { try { in.close(); } catch (Exception ignored) {} }
             if (out != null) { try { out.flush(); } catch (Exception ignored) {} }

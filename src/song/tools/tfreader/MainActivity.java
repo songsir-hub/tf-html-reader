@@ -300,7 +300,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 /* Leaving a page must never leave audio playing behind. */
-                if (tts != null) tts.stopAll();
+                if (tts != null) { tts.stopAll(); tts.clearScreenLock(); }
                 applySelfPlayerUi(false);
             }
             @Override
@@ -935,7 +935,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     @Override
     protected void onDestroy() {
         progressHandler.removeCallbacks(progressTick);
-        if (tts != null) tts.shutdown();
+        if (tts != null) { tts.shutdown(); tts.clearScreenLock(); }
         if (server != null) server.stop();
         if (web != null) web.destroy();
         super.onDestroy();

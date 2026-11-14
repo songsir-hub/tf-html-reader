@@ -138,12 +138,45 @@ public class TtsBridge {
         });
     }
 
+    /** Keep the screen on while reading, or release it so the device can sleep.
+        Called by the injected bar: true = FLAG_KEEP_SCREEN_ON (follow along),
+        false = release (lets the user turn the screen off to listen only). */
+    @JavascriptInterface
+    public void setScreenLock(final boolean keepOn) {
+        if (act == null) return;
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    android.view.Window w = act.getWindow();
+                    if (w == null) return;
+                    if (keepOn) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
+    /** Release the keep-screen-on flag from the native side (page navigation / destroy). */
+    public void clearScreenLock() {
+        if (act == null) return;
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                try {
+                    android.view.Window w = act.getWindow();
+                    if (w != null) w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } catch (Throwable ignored) {}
+            }
+        });
+    }
+
     private void doSpeak(String id, String text, String lang, float rate) {
         try {
             String override = voiceOverride;
-            String langKey = (lang != null && lang.toLowerCase(Locale.US).startsWith("en"))
-                    ? "en" : "zh";
-            String cfgKey = (override == null) ? ("L:" + langKey) : ("V:" + override);
+            /* Cache key now carries the FULL locale tag (e.g. ja-JP, ko-KR, ru-RU) so
+               the engine only reconfigures when the language actually changes, not on
+               every sentence. Non-Latin scripts ride the "non-English" Web slot but
+               each still gets its own voice via the per-chunk locale from the JS. */
+            String cfgKey = (override == null) ? ("L:" + (lang == null ? "" : lang)) : ("V:" + override);
 
             /* setLanguage()/setVoice() can reload voice data synchronously on some
                engines. Re-running them for every sentence inserts an audible gap
@@ -167,7 +200,12 @@ public class TtsBridge {
                     }
                 }
                 if (!voiceSet) {
-                    tts.setLanguage("en".equals(langKey) ? Locale.US : Locale.CHINA);
+                    Locale loc = parseLocale(lang);
+                    try { tts.setLanguage(loc); }
+                    catch (Throwable t) {
+                        try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
+                        catch (Throwable ignored) {}
+                    }
                 }
                 appliedCfg = cfgKey;
             }
@@ -186,6 +224,27 @@ public class TtsBridge {
         } catch (Exception e) {
             complete(id, "error", "synthesis-failed");
         }
+    }
+
+    /** Parse a BCP-47 (or legacy underscore) locale tag into a Locale, with
+        sensible fallbacks so an unknown tag never crashes the engine. */
+    private static Locale parseLocale(String lang) {
+        if (lang == null || lang.length() == 0) return Locale.CHINA;
+        try {
+            Locale l = Locale.forLanguageTag(lang.replace('_', '-'));
+            if (l != null && !l.getLanguage().isEmpty()) return l;
+        } catch (Throwable ignored) {}
+        String low = lang.toLowerCase(Locale.US);
+        if (low.startsWith("en")) return Locale.US;
+        if (low.startsWith("ja")) return Locale.JAPAN;
+        if (low.startsWith("ko")) return Locale.KOREA;
+        if (low.startsWith("zh")) return Locale.CHINA;
+        if (low.startsWith("fr")) return Locale.FRANCE;
+        if (low.startsWith("de")) return Locale.GERMANY;
+        if (low.startsWith("ru")) return new Locale("ru", "RU");
+        if (low.startsWith("es")) return new Locale("es", "ES");
+        if (low.startsWith("el")) return new Locale("el", "GR");
+        return Locale.CHINA;
     }
 
     @JavascriptInterface
