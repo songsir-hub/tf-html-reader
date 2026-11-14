@@ -438,7 +438,8 @@ public class LocalHttpServer {
         return out;
     }
 
-    private static byte[] injectBridge(byte[] html) {
+    /* Instance method (not static): the decision depends on this device's ttsEnabled. */
+    private byte[] injectBridge(byte[] html) {
         int limit = Math.min(html.length, 8192);
         int insert = -1;
         for (int i = 0; i + 5 < limit; i++) {
