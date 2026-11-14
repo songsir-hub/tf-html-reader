@@ -147,6 +147,18 @@ public class LocalHttpServer {
                 return;
             }
 
+            /* Legacy (API < 21): an EXPLICIT /dir/index.html request must also land
+               on the ES5 page. The modern page loads <script type="module">, which
+               the Android 4.4 WebView silently refuses to execute, so the user sees
+               a blank screen. Tapping index.html from the directory listing (or any
+               bookmark) bypassed the bare-directory branch below, which is exactly
+               how a working legacy card looked "broken" on 4.4. */
+            if (legacy && rel.endsWith("/index.html")) {
+                String alt = rel.substring(0, rel.length() - "index.html".length())
+                        + "index.legacy.html";
+                if (index.exists(alt)) rel = alt;
+            }
+
             if (rel.length() == 0 || rel.endsWith("/")) {
                 String candidate = rel + "index.html";
                 /* Legacy (API < 21): prefer the ES5-transpiled page if present. */
@@ -341,6 +353,11 @@ public class LocalHttpServer {
             sb.append("<p>共 ").append(all.size()).append(" 个页面</p><ul>");
             for (String rel : all) {
                 if (dir.length() > 0 && !rel.startsWith(dir)) continue;
+                /* Legacy: hide the modern index.html when an ES5 twin exists -- it
+                   cannot run on an old WebView and only invites a mis-tap. */
+                if (legacy && rel.endsWith("/index.html")
+                        && index.exists(rel.substring(0, rel.length() - "index.html".length())
+                                        + "index.legacy.html")) continue;
                 sb.append("<li><a href=\"/").append(DocUtil.encodePath(rel))
                   .append("\">").append(escapeHtml(rel)).append("</a></li>");
             }
