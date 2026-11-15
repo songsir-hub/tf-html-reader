@@ -973,6 +973,19 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         int cut = rel.indexOf('#'); if (cut >= 0) rel = rel.substring(0, cut);
         cut = rel.indexOf('?');     if (cut >= 0) rel = rel.substring(0, cut);
         if (rel.length() == 0 || rel.startsWith("__")) return;
+        /* v1.3.8: the friendly "not found" page is a 200, so without this check
+           its bad path would be remembered as the last book and reopened on
+           every launch. EPUB/DOCX chapter paths (book.epub/ch1.xhtml) resolve
+           only to their container, so allow those too. */
+        String decoded = DocUtil.decode(rel);
+        boolean known = index != null && index.resolve(decoded) != null;
+        if (!known) {
+            int slash = decoded.indexOf('/');
+            if (slash > 0 && index != null) {
+                known = index.resolve(decoded.substring(0, slash)) != null;
+            }
+        }
+        if (!known) return;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_LAST, rel).apply();
     }
 
