@@ -650,6 +650,11 @@
                     .replace(/\s+\d+\s*$/, '')
                     .replace(/\s+/g, ' ').trim();
   }
+  function tfScrollTo(el) {
+    if (!el || !el.scrollIntoView) return;
+    try { el.scrollIntoView({ block: 'start' }); }
+    catch (err) { el.scrollIntoView(); }
+  }
   function bindTocClicks() {
     if (!document.querySelectorAll) return;   /* minimal DOM stubs / old hosts */
     var navs = document.querySelectorAll('[data-tf-toc]');
@@ -661,26 +666,42 @@
           if (!a || !nav.contains(a)) return;
           var href = a.getAttribute('href') || '';
           if (href.charAt(0) === '#') {
-            if (document.getElementById(href.slice(1))) return;
+            var dest = document.getElementById(href.slice(1));
+            if (dest) {
+              /* v1.3.8: perform the jump ourselves on ONE plain tap. In Word a
+                 TOC link needs Ctrl+click; here it must be a single tap with no
+                 modifier and no second tap. Doing it in JS also survives
+                 WebViews that swallow native fragment navigation. */
+              e.preventDefault();
+              tfScrollTo(dest);
+              try { history.replaceState(null, '', href); } catch (err2) {}
+              return;
+            }
           } else if (href) {
             return;
           }
+          /* Unresolved entry: match its label against a real paragraph. The
+             v1.3.8 converter gives unstyled headings ids too, but still cover
+             hand-written HTML / older converted pages. */
           var key = tocLabelKey(a.textContent);
           if (key.length < 2) return;
-          var hs = document.querySelectorAll('h1,h2,h3,h4,h5,h6,[id^="tf-sec-"]');
+          var hs = document.querySelectorAll(
+            'h1,h2,h3,h4,h5,h6,[id^="tf-sec-"],p,li');
           var best = null, bestScore = 0, j, hd, score;
           for (j = 0; j < hs.length; j++) {
+            if (nav.contains(hs[j])) continue;
             hd = tocLabelKey(hs[j].textContent);
-            if (hd.length < 2) continue;
+            if (hd.length < 2 || hd.length > 60) continue;
             score = (hd === key) ? 1000
                   : (hd.indexOf(key) === 0 || key.indexOf(hd) === 0)
                       ? 100 + Math.min(hd.length, key.length)
                   : (hd.indexOf(key) >= 0) ? 50 : 0;
             if (score > bestScore) { bestScore = score; best = hs[j]; }
           }
-          if (!best || !best.scrollIntoView) return;
-          try { best.scrollIntoView({ block: 'start' }); }
-          catch (err) { best.scrollIntoView(); }
+          /* A loose substring hit (50) is not good enough to move the page. */
+          if (!best || bestScore < 100) return;
+          e.preventDefault();
+          tfScrollTo(best);
         }, true);
       })(navs[i]);
     }
@@ -1004,6 +1025,10 @@
                document.querySelector('main') ||
                document.querySelector('article') || document.body;
     if (!root || !document.body) return;
+    /* v1.3.8: bind TOC navigation BEFORE the "nothing to read aloud" early
+       return. A document consisting of a TOC plus short headings yields no
+       chunks, so the old order left its TOC lines with no click handler. */
+    if (!pageHasOwnTts()) bindTocClicks();
     var collected = collect(root);
     S.zh.chunks = collected.zh;
     S.en.chunks = collected.en;
@@ -1013,14 +1038,16 @@
          page's own bubble-phase handler cannot swallow it. Single taps are
          ignored, leaving links and TOC entries to jump natively. */
       document.addEventListener('click', onCaretClick, true);
-      bindTocClicks();
     }
     barReady = buildBar();
     if (barReady) render();
     } catch (e) { /* legacy WebView: keep the host page alive */ }
   }
   /* Give an in-page blog-tts.js time to render its own bar before we decide. */
-  function boot() { if (!pageHasOwnTts()) init(); }
+  function boot() {
+    if (!pageHasOwnTts()) init();
+    else bindTocClicks();   /* TOC jumps must work even on pages with their own TTS */
+  }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 500); });
   } else { setTimeout(boot, 500); }

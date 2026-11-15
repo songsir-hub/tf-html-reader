@@ -35,6 +35,12 @@ jobs:
       - name: Reader state machine smoke test
         run: node tests/tts_state_smoke.js
 
+      - name: DOCX TOC verification (incl. Word Ctrl-click TOC)
+        run: python3 tests/verify_docx_toc.py
+
+      - name: Single-tap TOC jump verification
+        run: node tests/verify_toc_click.js
+
       - name: Build unsigned -> signed APK
         run: bash build.sh
 

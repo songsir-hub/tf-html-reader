@@ -117,6 +117,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private TtsBridge tts;
     private byte[] bridgeJs;
     private String baseUrl;
+    /* v1.3.8: one-shot guard so a missing main document cannot bounce between
+       the error page and the library forever. */
+    private boolean recovered404 = false;
     private int textZoom = 100;
     private int themeIdx = 0;
     private String indexedInfo = "未选择目录";
@@ -366,6 +369,28 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     clearHistoryOnFinish = false;
                 }
             }
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                            WebResourceResponse errorResponse) {
+                if (Build.VERSION.SDK_INT >= 23 && request != null && request.isForMainFrame()
+                        && errorResponse != null && errorResponse.getStatusCode() == 404) {
+                    recoverFrom404();
+                }
+            }
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        android.webkit.WebResourceError error) {
+                if (Build.VERSION.SDK_INT >= 23 && request != null && request.isForMainFrame()) {
+                    recoverFrom404();
+                }
+            }
+            @Override
+            public void onReceivedError(WebView view, int errorCode,
+                                        String description, String failingUrl) {
+                if (failingUrl != null && baseUrl != null && failingUrl.startsWith(baseUrl)) {
+                    recoverFrom404();
+                }
+            }
         });
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -381,10 +406,31 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             resetBackStage();
             return false;
         }
+        /* v1.3.8: an in-page TOC anchor (#tf-sec-N) is sometimes delivered as a
+           RELATIVE Uri with no host. The old code sent it to ACTION_VIEW and
+           returned true, which swallowed the jump completely. Never intercept
+           relative / fragment-only navigation. */
+        if (u.isRelative()) return false;
+        String s = u.toString();
+        if (s.startsWith("#")) return false;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (Exception ignored) {}
         return true;
+    }
+
+    /* v1.3.8: a 404 / load failure on the MAIN frame must never be the last
+       thing shown on a phone. Go back to the library once with a short reason;
+       the guard plus cooldown keeps a genuinely missing card from looping. */
+    private void recoverFrom404() {
+        if (baseUrl == null || web == null || recovered404) return;
+        recovered404 = true;
+        stopReading();
+        toast("页面没找到，已返回书库目录");
+        web.loadUrl(baseUrl);
+        progressHandler.postDelayed(new Runnable() {
+            public void run() { recovered404 = false; }
+        }, 4000);
     }
 
     private Button addButton(LinearLayout bar, String label, View.OnClickListener l) {
@@ -793,10 +839,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                         if (pendingRestore != null) {
                             String want = pendingRestore;
                             pendingRestore = null;
-                            boolean exists = false;
-                            for (String f : index.getHtmlFiles()) {
-                                String enc = DocUtil.encodePath(f);
-                                if (enc.equals(want) || want.startsWith(enc + "/")) { exists = true; break; }
+                            int cut = want.indexOf('#'); if (cut >= 0) want = want.substring(0, cut);
+                            cut = want.indexOf('?');     if (cut >= 0) want = want.substring(0, cut);
+                            /* Ask the index directly as well as comparing strings:
+                               an older build may have saved an encoded path or a
+                               fragment, and restoring it produced a 404 page. */
+                            boolean exists = index.resolve(DocUtil.decode(want)) != null;
+                            if (!exists) {
+                                for (String f : index.getHtmlFiles()) {
+                                    String enc = DocUtil.encodePath(f);
+                                    if (enc.equals(want) || want.startsWith(enc + "/")) { exists = true; break; }
+                                }
                             }
                             if (exists) {
                                 web.loadUrl(baseUrl + want);
@@ -915,7 +968,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void rememberPage(String url) {
         if (url == null || baseUrl == null || !url.startsWith(baseUrl)) return;
         String rel = url.substring(baseUrl.length());
-        if (rel.length() == 0 || rel.startsWith("?") || rel.startsWith("__")) return;
+        /* v1.3.8: a TOC tap adds #tf-sec-N to the URL. Saving that fragment made
+           the next launch try to restore a path that resolves to nothing. */
+        int cut = rel.indexOf('#'); if (cut >= 0) rel = rel.substring(0, cut);
+        cut = rel.indexOf('?');     if (cut >= 0) rel = rel.substring(0, cut);
+        if (rel.length() == 0 || rel.startsWith("__")) return;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_LAST, rel).apply();
     }
 

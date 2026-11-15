@@ -397,19 +397,33 @@ public class FormatConverter {
     }
 
     /**
-     * Two passes: (1) give every bookmarked / heading paragraph a stable id and
-     * index it by bookmark name and by normalised title; (2) emit TOC entries as
-     * real &lt;a href="#id"&gt; links inside a nav, everything else as before.
-     * A TOC entry that cannot be resolved still becomes a nav child, so the TTS
-     * bridge will never read it aloud.
+     * v1.3.8, three passes. Pass 1 is the original two-pass logic: bookmarked /
+     * styled-heading paragraphs get stable ids. Pass 2 is NEW and fixes a bug
+     * found on real WPS documents (see tests/verify_docx_toc.py): those files
+     * have NO w:pStyle, NO outlineLvl, NO hyperlink anchor and NO bookmark at
+     * all -- headings are just manually bold/centred paragraphs and the TOC is
+     * hand-typed short lines. The old code emitted the TOC lines as plain <p>,
+     * with no nav, no <a> and no id anywhere, so a tap could never jump.
+     * Pass 3 emits real <a href="#id"> links inside a <nav>.
+     *
+     * A TOC entry that still cannot be resolved becomes an <a> without href,
+     * so the bridge's single-tap fallback can try a text match and the TTS
+     * collector will never read it aloud.
      */
     private static String renderDocxParas(List<DocxPara> paras) {
+        final int n = paras.size();
+        boolean[] isToc = new boolean[n];
+        String[] target = new String[n];
         Map<String, String> byBookmark = new HashMap<String, String>();
         Map<String, String> byTitle = new HashMap<String, String>();
         int seq = 0;
-        for (int i = 0; i < paras.size(); i++) {
+
+        for (int i = 0; i < n; i++) isToc[i] = isTocPara(paras.get(i));
+
+        /* ---- pass 1: explicit headings / bookmarks (behaviour unchanged) ---- */
+        for (int i = 0; i < n; i++) {
             DocxPara d = paras.get(i);
-            if (isTocPara(d)) continue;
+            if (isToc[i]) continue;
             boolean hasBookmark = d.bookmark != null && d.bookmark.length() > 0;
             boolean isHeading = d.heading >= 1 && d.heading <= 6;
             if (!hasBookmark && !isHeading) continue;
@@ -420,22 +434,63 @@ public class FormatConverter {
             if (key.length() >= 2 && !byTitle.containsKey(key)) byTitle.put(key, id);
         }
 
+        /* ---- pass 2: hand-typed TOC blocks ---------------------------------
+         * Do NOT cut the block by "consecutive short lines": in real documents
+         * the first chapter heading is also a short line and sits immediately
+         * after the TOC, so a run-based cut swallowed the heading and produced
+         * only 2 links out of 3 (caught by tests/verify_docx_toc.py).
+         * Instead resolve EACH short line independently against a later short
+         * paragraph, then keep a run of >= 2 whose targets are strictly
+         * increasing AND all lie after the whole run. That last condition is
+         * what separates the TOC lines from the body headings that follow. */
+        int scanLimit = Math.min(n, 60);
+        int[] body = new int[scanLimit];
+        for (int i = 0; i < scanLimit; i++) {
+            body[i] = shortTocLine(paras.get(i).plain)
+                    ? findBodyForToc(paras, isToc, i, i) : -1;
+        }
+        int start = 0;
+        while (start < scanLimit) {
+            if (body[start] < 0) { start++; continue; }
+            int end = start;
+            int lastBody = body[start];
+            while (end + 1 < scanLimit && body[end + 1] > lastBody) {
+                lastBody = body[end + 1];
+                end++;
+            }
+            int run = end - start + 1;
+            if (run >= 2 && body[start] > end) {
+                for (int k = start; k <= end; k++) {
+                    int b = body[k];
+                    String id = paras.get(b).id;
+                    if (id == null) {
+                        id = "tf-sec-" + (++seq);
+                        paras.get(b).id = id;
+                    }
+                    isToc[k] = true;
+                    target[k] = id;
+                }
+            }
+            start = end + 1;
+        }
+
+        /* ---- pass 3: emit -------------------------------------------------- */
         StringBuilder out = new StringBuilder(8192);
         boolean inToc = false;
-        for (int i = 0; i < paras.size(); i++) {
+        for (int i = 0; i < n; i++) {
             DocxPara d = paras.get(i);
-            if (isTocPara(d)) {
+            if (isToc[i]) {
                 if (!inToc) {
                     out.append("<nav class=\"__tf_toc\" data-tf-toc=\"1\">");
                     inToc = true;
                 }
-                String target = null;
-                if (d.anchor != null && d.anchor.length() > 0) {
-                    target = byBookmark.get(d.anchor);
+                String t = target[i];
+                if (t == null && d.anchor != null && d.anchor.length() > 0) {
+                    t = byBookmark.get(d.anchor);
                 }
-                if (target == null) target = matchTitle(tocKey(d.plain), byTitle);
-                if (target != null) {
-                    out.append("<a href=\"#").append(target).append("\">")
+                if (t == null) t = matchTitle(tocKey(d.plain), byTitle);
+                if (t != null) {
+                    out.append("<a href=\"#").append(t).append("\">")
                        .append(d.html).append("</a>");
                 } else {
                     /* v1.3.4: keep it an <a> even without a target. The TTS
@@ -456,6 +511,35 @@ public class FormatConverter {
         }
         if (inToc) out.append("</nav>");
         return out.toString();
+    }
+
+    /** A short, sentence-free line: a plausible TOC entry (or a title line). */
+    private static boolean shortTocLine(String plain) {
+        if (plain == null) return false;
+        String t = tocKey(plain);
+        if (t.length() < 2 || t.length() > 40) return false;
+        return t.indexOf('。') < 0 && t.indexOf('，') < 0 && t.indexOf('；') < 0
+            && t.indexOf('！') < 0 && t.indexOf('？') < 0 && t.indexOf('：') < 0;
+    }
+
+    /** First short body paragraph AFTER the TOC run whose text matches the label.
+        Long prose is skipped, so a TOC label can never "match" a whole paragraph
+        of body text and jump to the wrong place. */
+    private static int findBodyForToc(List<DocxPara> paras, boolean[] isToc,
+                                      int idx, int after) {
+        String key = tocKey(paras.get(idx).plain);
+        if (key.length() < 2) return -1;
+        for (int j = after + 1; j < paras.size(); j++) {
+            if (isToc[j]) continue;
+            String h = tocKey(paras.get(j).plain);
+            if (h.length() < 2 || h.length() > 40) continue;
+            if (Math.abs(h.length() - key.length()) > 6) continue;
+            if (h.equals(key)) return j;
+            if (key.length() >= 4 && h.length() >= 4 &&
+                    (h.startsWith(key) || key.startsWith(h) ||
+                     h.contains(key) || key.contains(h))) return j;
+        }
+        return -1;
     }
 
     /** Word/WPS TOC paragraphs: TOC1..TOC9 styles, or an internal hyperlink
@@ -481,7 +565,11 @@ public class FormatConverter {
         trailing page number, collapse whitespace. */
     private static String tocKey(String s) {
         if (s == null) return "";
-        String t = s.replace('\u00A0', ' ').replace('\t', ' ').trim();
+        /* U+3000 (ideographic space) is used between Chinese chapter numbers and
+           titles in WPS documents; Java's \s does NOT match it, so two labels
+           that look identical to a reader used to compare as different keys. */
+        String t = s.replace('\u00A0', ' ').replace('\u3000', ' ')
+                    .replace('\t', ' ').trim();
         t = t.replaceAll("[.…·]{2,}\\s*\\d*\\s*$", " ");
         t = t.replaceAll("\\s+\\d+\\s*$", " ");
         t = t.replaceAll("[.…·]{2,}", " ");

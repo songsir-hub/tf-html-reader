@@ -137,6 +137,19 @@ public class LocalHttpServer {
             String rel = DocUtil.decode(raw);
             while (rel.startsWith("/")) rel = rel.substring(1);
 
+            /* v1.3.8: some WebViews / ROM file managers percent-encode an
+               ALREADY encoded URL a second time. A card full of Chinese names,
+               brackets and commas then arrives as %25E4%25B8%25AD... and the
+               first open shows a bare 404. Retry one extra decode, but ONLY
+               when the result really resolves -- never rewrite a valid path. */
+            if (rel.indexOf('%') >= 0 && index.resolve(rel) == null) {
+                String again = DocUtil.decode(rel);
+                if (!again.equals(rel) &&
+                        (index.resolve(again) != null || zips.splitRequest(again) != null)) {
+                    rel = again;
+                }
+            }
+
             if (rel.equals("__tts_bridge.js")) {
                 write(out, method, 200, "OK", "application/javascript; charset=utf-8",
                         bridgeJs, -1, -1, -1, null);
@@ -219,7 +232,7 @@ public class LocalHttpServer {
 
             if (FormatConverter.convertible(rel) || isContainerFile) {
                 Uri fu = index.resolve(rel);
-                if (fu == null) { notFound(out, method); return; }
+                if (fu == null) { friendlyNotFound(out, method, rel); return; }
                 String title = FormatConverter.titleOf(rel);
                 byte[] page = null;
                 if (FormatConverter.isTxt(rel)) {
@@ -245,7 +258,7 @@ public class LocalHttpServer {
                     if (FormatConverter.isEpub(rel)) page = conv.epubToHtml(c, title);
                     else page = conv.docxToHtml(c, title);
                 }
-                if (page == null) { notFound(out, method); return; }
+                if (page == null) { friendlyNotFound(out, method, rel); return; }
                 /* Converted Word/TXT pages need the reading bridge too, otherwise
                    the toolbar's 朗读 / EN buttons have nothing to call. The EPUB
                    table of contents is deliberately left bare (reading a whole
@@ -263,14 +276,14 @@ public class LocalHttpServer {
                 directoryListing(out, method, dir);
                 return;
             }
-            if (u == null) { notFound(out, method); return; }
+            if (u == null) { friendlyNotFound(out, method, rel); return; }
 
             String mime = DocUtil.mimeOf(rel);
             boolean isHtml = mime.equals("text/html");
 
             if (isHtml) {
                 byte[] body = readAll(u);
-                if (body == null) { notFound(out, method); return; }
+                if (body == null) { friendlyNotFound(out, method, rel); return; }
                 String charset = detectCharset(body);
                 byte[] injected = injectBridge(body);
                 String ct = "text/html; charset=" + charset;
@@ -341,6 +354,30 @@ public class LocalHttpServer {
     private void notFound(OutputStream out, String method) throws IOException {
         write(out, method, 404, "Not Found", "text/plain; charset=utf-8",
                 "404 Not Found".getBytes("UTF-8"), -1, -1, -1, null);
+    }
+
+    /* v1.3.8: a MAIN-DOCUMENT miss must never leave a bare "404 Not Found" on
+       a phone screen. Sub-resources (favicon, sw.js, missing images) keep the
+       real 404. The requested path is shown verbatim, so one screenshot tells
+       us whether it was a double-encoded name, a swapped TF card or a stale
+       directory grant -- no more guessing from "first open shows 404". */
+    private void friendlyNotFound(OutputStream out, String method, String rel)
+            throws IOException {
+        String shown = (rel == null || rel.length() == 0) ? "/" : rel;
+        StringBuilder sb = new StringBuilder();
+        sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+          .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+          .append("<title>没找到这个页面</title><style>")
+          .append("body{font:16px/1.8 system-ui,sans-serif;padding:22px;background:#faf8f4;color:#2b3440}")
+          .append("h1{font-size:20px}code{background:#eee9dd;padding:2px 5px;word-break:break-all}")
+          .append("a{color:#1a5c8a;text-decoration:none}p{color:#555}</style></head>")
+          .append("<body data-tf-dir=\"1\"><h1>没找到这个页面</h1>")
+          .append("<p>请求路径：<code>").append(escapeHtml(shown)).append("</code></p>")
+          .append("<p>常见原因：TF 卡刚换过、文件被移动或改名，或目录授权指向了别的文件夹。</p>")
+          .append("<p><a href=\"/\">返回书库目录</a>　·　也可以点顶部「选目录」重新指定文件夹。</p>")
+          .append("</body></html>");
+        write(out, method, 200, "OK", "text/html; charset=utf-8",
+                sb.toString().getBytes("UTF-8"), -1, -1, -1, null);
     }
 
     private void directoryListing(OutputStream out, String method, String dir) throws IOException {
