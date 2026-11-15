@@ -237,6 +237,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         status.setTextSize(13);
         status.setTextColor(0xFF555555);
         status.setPadding(14, 10, 14, 8);
+        /* One line only. The old string ("博雅阅读器 · 书库 Books · 已索引 N 个文件
+           · 进度X% · 朗读状态 · 字号X% · 背景Y") wrapped onto two lines even on a
+           wide phone. Ellipsize rather than wrap so the toolbar keeps its height. */
+        status.setSingleLine(true);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         updateStatus();
         root.addView(status, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -478,11 +483,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void updateStatus() {
         if (status == null) return;
-        /* Show the zoom value: if A+/A- ever fails again on a real book this
-           line tells us at once whether the control fired or the page ate it. */
-        status.setText("博雅阅读器 · " + libraryInfo + indexedInfo +
+        /* Compact one-line status (Song, 11-13): "博雅阅读 · 文件XX · 进度X%
+           · 字号X% · 背景Y". The reading state is no longer repeated here -- it
+           lives on the TTS bar, which now hides itself when not reading. The
+           library label is dropped too; it was the main reason the line wrapped. */
+        status.setText("博雅阅读 · " + indexedInfo +
                 (progressPercent >= 0 ? " · 进度 " + progressPercent + "%" : "") +
-                (ttsState.length() > 0 ? " · " + ttsState : "") +
                 " · 字号 " + textZoom + "% · 背景 " + THEME_SHORT[themeIdx]);
     }
 
@@ -749,8 +755,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                         resetBackStage();
                         int pdfs = index.getPdfCount();
                         libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
-                        indexedInfo = "已索引 " + n + " 个文件"
-                                + (pdfs > 0 ? " · PDF " + pdfs + " 个需转换" : "");
+                        indexedInfo = "文件 " + n
+                                + (pdfs > 0 ? " · PDF " + pdfs : "");
                         updateStatus();
                         if (n == 0) toast("Books 目录没有读取到文件，请放入读物后重启");
                         stopReading();
@@ -775,8 +781,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                         resetBackStage();
                         int pdfs = index.getPdfCount();
                         libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
-                        indexedInfo = "已索引 " + n + " 个文件"
-                                + (pdfs > 0 ? " · PDF " + pdfs + " 个需转换" : "");
+                        indexedInfo = "文件 " + n
+                                + (pdfs > 0 ? " · PDF " + pdfs : "");
                         updateStatus();
                         if (n == 0 && pdfs > 0) toast("该目录只有 PDF，点「目录」看转换建议");
                         else if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
