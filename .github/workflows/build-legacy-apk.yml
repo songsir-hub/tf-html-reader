@@ -39,6 +39,12 @@ jobs:
       - name: Reader state machine smoke test
         run: node tests/tts_state_smoke.js
 
+      - name: Single-tap TOC jump + Back-to-TOC verification
+        run: node tests/verify_toc_click.js
+
+      - name: Black-screen reading verification
+        run: node tests/verify_blackout.js
+
       - name: Build legacy unsigned -> signed APK
         run: bash build-legacy-apk.sh
 

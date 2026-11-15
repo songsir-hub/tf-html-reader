@@ -38,8 +38,11 @@ jobs:
       - name: DOCX TOC verification (incl. Word Ctrl-click TOC)
         run: python3 tests/verify_docx_toc.py
 
-      - name: Single-tap TOC jump verification
+      - name: Single-tap TOC jump + Back-to-TOC verification
         run: node tests/verify_toc_click.js
+
+      - name: Black-screen reading verification
+        run: node tests/verify_blackout.js
 
       - name: Build unsigned -> signed APK
         run: bash build.sh

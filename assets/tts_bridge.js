@@ -655,7 +655,38 @@
     try { el.scrollIntoView({ block: 'start' }); }
     catch (err) { el.scrollIntoView(); }
   }
+  /* v1.3.9: a TOC jump must be a REAL history step. v1.3.8 used
+     replaceState(), which updates the hash without adding a back entry -- so
+     WebView.canGoBack() was false and the FIRST Back press skipped straight to
+     the library instead of returning to the table of contents. pushState()
+     creates the entry; popstate restores the scroll position saved on the
+     entry we are returning to. Chromium's own scroll restoration is a bonus,
+     not something we rely on. */
+  var tfTocBackBound = false;
+  function tfScrollY() {
+    return window.pageYOffset || document.documentElement.scrollTop ||
+           document.body.scrollTop || 0;
+  }
+  function tfJump(el, href) {
+    var y = tfScrollY();
+    try {
+      history.replaceState({ __tfTocReturn: y }, '', location.href);
+      history.pushState({ __tfTocAt: 1 }, '', href || '#__tf_toc_back');
+    } catch (err) {}
+    tfScrollTo(el);
+  }
+  function tfBindTocBack() {
+    if (tfTocBackBound || !window.addEventListener) return;
+    tfTocBackBound = true;
+    window.addEventListener('popstate', function (e) {
+      var st = e && e.state;
+      if (st && typeof st.__tfTocReturn === 'number') {
+        try { window.scrollTo(0, st.__tfTocReturn); } catch (err) {}
+      }
+    }, false);
+  }
   function bindTocClicks() {
+    tfBindTocBack();
     if (!document.querySelectorAll) return;   /* minimal DOM stubs / old hosts */
     var navs = document.querySelectorAll('[data-tf-toc]');
     for (var i = 0; i < navs.length; i++) {
@@ -673,8 +704,7 @@
                  modifier and no second tap. Doing it in JS also survives
                  WebViews that swallow native fragment navigation. */
               e.preventDefault();
-              tfScrollTo(dest);
-              try { history.replaceState(null, '', href); } catch (err2) {}
+              tfJump(dest, href);
               return;
             }
           } else if (href) {
@@ -701,7 +731,7 @@
           /* A loose substring hit (50) is not good enough to move the page. */
           if (!best || bestScore < 100) return;
           e.preventDefault();
-          tfScrollTo(best);
+          tfJump(best, null);
         }, true);
       })(navs[i]);
     }
@@ -803,7 +833,7 @@
     html += '</select><label for="__tf_voice">音色 / Voice</label><select id="__tf_voice">' +
             '<option value="">自动 / Auto</option></select>' +
             '<button type="button" id="__tf_screenoff" class="__tf_scoff" ' +
-            'title="开启后允许息屏听书，点击屏幕即可唤醒">息屏播放</button></div>';
+            'title="默认朗读时屏幕常亮；开启后进入后台播放，可黑屏继续听，点屏幕唤醒">后台播放</button></div>';
 
     var keys = ['zh', 'en'];
     for (var k = 0; k < keys.length; k++) {
@@ -894,22 +924,39 @@
      only; tapping the screen wakes it again (system-native behaviour). */
   var screenOffPlayback = false;
   function applyScreenLock() {
+    /* v1.3.9: the native "黑屏朗读" switch is the single source of truth. The
+       page only reports whether a session is playing; TtsBridge decides
+       whether to actually keep the screen on. The old code merely cleared
+       FLAG_KEEP_SCREEN_ON here, which never made the screen go black -- Song's
+       "按了息屏开关不息屏". */
     var playing = S.zh.playing || S.en.playing;
-    var keepOn = playing && !screenOffPlayback;
     try {
       if (window.AndroidTts && window.AndroidTts.setScreenLock)
-        window.AndroidTts.setScreenLock(keepOn);
+        window.AndroidTts.setScreenLock(playing);
     } catch (e) {}
   }
-  function screenOffClick() {
-    screenOffPlayback = !screenOffPlayback;
+  function paintScreenBtn() {
     var btn = document.getElementById('__tf_screenoff');
     if (btn) {
-      btn.textContent = screenOffPlayback ? '息屏播放 ✓' : '息屏播放';
+      btn.textContent = screenOffPlayback ? '后台播放 ✓' : '后台播放';
       btn.className = screenOffPlayback ? '__tf_scoff on' : '__tf_scoff';
+    }
+  }
+  function setBlackout(on, fromNative) {
+    screenOffPlayback = !!on;
+    paintScreenBtn();
+    if (!fromNative) {
+      try {
+        if (window.AndroidTts && window.AndroidTts.setBlackout)
+          window.AndroidTts.setBlackout(screenOffPlayback);
+      } catch (e) {}
     }
     applyScreenLock();
   }
+  function screenOffClick() { setBlackout(!screenOffPlayback, false); }
+  /* MainActivity calls this after its toolbar button changes, so the native
+     switch and the in-page button can never disagree. */
+  window.__tfSetBlackout = function (on) { setBlackout(on, true); };
   /* Write to the DOM only when the value actually changed. Rewriting innerHTML
      on every sentence invalidates layout and shows up as scroll jank. */
   function put(node, prop, val, cache, key) {

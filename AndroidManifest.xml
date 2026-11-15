@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="song.tools.tfreader"
-    android:versionCode="27"
-    android:versionName="1.3.8">
+    android:versionCode="28"
+    android:versionName="1.3.9">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="29" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- v1.3.9: hold the CPU awake while "后台播放" is on so audio/TTS keeps
+         going after the screen turns off. Released when the switch is off or
+         the activity is destroyed. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Legacy (API < 21) build reads /Books off the shared SD card via
          java.io.File; that path needs this permission. Harmless (and already
          implicit) on the main minSdk-24 build. -->

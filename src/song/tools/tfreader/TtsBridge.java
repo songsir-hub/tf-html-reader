@@ -179,18 +179,34 @@ public class TtsBridge {
         });
     }
 
-    /** Keep the screen on while reading, or release it so the device can sleep.
-        Called by the injected bar: true = FLAG_KEEP_SCREEN_ON (follow along),
-        false = release (lets the user turn the screen off to listen only). */
+    /* v1.3.9: the activity's "黑屏朗读" switch is the single source of truth.
+       lastKeepOn remembers what the page last asked for, so waking the screen
+       restores the flag immediately instead of waiting for the next event. */
+    private volatile boolean blackout = false;
+    private volatile boolean lastKeepOn = false;
+
+    /** Called by MainActivity when the global black-screen switch changes, and
+        by the injected bridge button through the same JS interface. */
+    @JavascriptInterface
+    public void setBlackout(boolean on) {
+        blackout = on;
+        if (on) clearScreenLock();
+        else setScreenLock(lastKeepOn);
+    }
+
+    /** Keep the screen on while reading / playing, or release it so the device
+        can sleep. The global black-screen switch always wins. */
     @JavascriptInterface
     public void setScreenLock(final boolean keepOn) {
+        lastKeepOn = keepOn;
+        final boolean effective = keepOn && !blackout;
         if (act == null) return;
         act.runOnUiThread(new Runnable() {
             public void run() {
                 try {
                     android.view.Window w = act.getWindow();
                     if (w == null) return;
-                    if (keepOn) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    if (effective) w.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                     else w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 } catch (Throwable ignored) {}
             }

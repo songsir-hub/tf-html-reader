@@ -120,11 +120,48 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* v1.3.8: one-shot guard so a missing main document cannot bounce between
        the error page and the library forever. */
     private boolean recovered404 = false;
+    /* v1.3.9 (Song 11-15): ONE global "black screen reading" switch, visible on
+       every page -- normal reading pages AND the self-player NCE pages alike.
+       Off = keep the screen on while reading/playing (防黑屏). On = immediately
+       cover the screen and let the device sleep. Tap the screen or press Back
+       to wake. Keeping the switch in the native toolbar means it is present on
+       pages where the TTS bridge is deliberately NOT injected. */
+    private Button btnBlackout;
+    private boolean blackoutMode = false;
+    private View blackoutView;
+    /* Song 11-15: "后台播放" is not just cosmetic. A PARTIAL_WAKE_LOCK keeps
+       the CPU awake after the screen turns off so WebView audio / the TTS
+       engine actually keep speaking. Held ONLY while the switch is on. */
+    private android.os.PowerManager.WakeLock playbackWakeLock;
     private int textZoom = 100;
     private int themeIdx = 0;
     private String indexedInfo = "未选择目录";
     private String ttsState = "";
     private static final long BACK_WINDOW_MS = 10000L;
+
+    /* v1.3.9: self-player pages (新概念英语 / 有声书库) never receive the TTS
+       bridge -- hasSelfPlayer() makes the server serve them bare -- so nothing
+       ever told the activity that an <audio> was playing and the screen timed
+       out mid-lesson. This tiny probe is injected after every page load. It is
+       a strict no-op unless the page declares the self-player opt-out, so it
+       cannot fight the TTS bridge's own setScreenLock() on reading pages.
+       Media events do not bubble, hence capture=true; the slow rescan picks up
+       players created after load (e.g. the NCE prefetch Audio()). ES5 only:
+       this also runs inside the Chromium 33 WebView on the 4.4 legacy phone. */
+    private static final String MEDIA_WATCH_JS =
+        "(function(){try{" +
+        "if(window.__tfMediaWatch)return;window.__tfMediaWatch=1;" +
+        "if(!document.querySelector('meta[name=\"tf-reader\"][content=\"self-player\"]'))return;" +
+        "function sync(){var a=document.getElementsByTagName('audio'),on=false,i;" +
+        "for(i=0;i<a.length;i++){try{if(!a[i].paused&&!a[i].ended){on=true;break}}catch(e){}}" +
+        "try{if(window.AndroidTts&&window.AndroidTts.setScreenLock)" +
+        "window.AndroidTts.setScreenLock(on)}catch(e){}}" +
+        "function bind(){var a=document.getElementsByTagName('audio'),i,j,ev;" +
+        "for(i=0;i<a.length;i++){(function(x){if(x.__tfW)return;x.__tfW=1;" +
+        "ev=['play','playing','pause','ended','error'];" +
+        "for(j=0;j<ev.length;j++)x.addEventListener(ev[j],sync,true)})(a[i])}}" +
+        "bind();sync();setInterval(function(){bind();sync()},2000)" +
+        "}catch(e){}})()";
     /* v1.3.5 (user decision D): the system back key is the ONE navigation
        control, three presses at most. WebView history is deliberately not
        trusted -- it records every loadUrl (files, EPUB chapters, in-page TOC
@@ -300,6 +337,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "关于", new View.OnClickListener() {
             public void onClick(View v) { showAbout(); }
         });
+        btnBlackout = addButton(bar, "后台播放", new View.OnClickListener() {
+            public void onClick(View v) { setBlackoutMode(!blackoutMode); }
+        });
         /* v1.3.5: no in-app "返回" button -- it duplicated the system back
            key exactly. All navigation now goes through onBackPressed(). */
 
@@ -362,6 +402,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 detectSelfPlayer(view);
                 rememberPage(url);
                 restartProgressPolling();
+                /* v1.3.9: give self-player pages a way to report audio playback
+                   so the screen stays on while a lesson is playing. */
+                safeJs(MEDIA_WATCH_JS);
                 /* clearHistory() only sticks after the new page has finished
                    loading; calling it while loading is silently ignored. */
                 if (clearHistoryOnFinish && isLibraryPage(url)) {
@@ -518,13 +561,18 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         /* Older devices are excluded on purpose, so say so instead of blaming a
            missing engine the user may have just installed. */
         boolean legacyNoTts = "legacy-no-tts".equals(reason);
-        ttsState = legacyNoTts ? "老机版不提供朗读" : "本机无语音引擎 · 朗读已隐藏";
+        /* Song 11-15: the status line must NOT say "不提供语音". The compact
+           line already carries no reading state at all, so leave it empty. */
+        ttsState = "";
         updateStatus();
-        Toast.makeText(this,
-                legacyNoTts
-                        ? "老机版不提供朗读功能，请使用点读音频"
-                        : "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
-                Toast.LENGTH_LONG).show();
+        /* A genuinely missing engine on a modern phone is worth explaining
+           once; on the 4.4 legacy build TTS is intentionally absent, so stay
+           silent instead of nagging on every launch. */
+        if (!legacyNoTts) {
+            Toast.makeText(this,
+                    "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void updateStatus() {
@@ -1132,13 +1180,68 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
+    /* v1.3.9: one switch, two surfaces (native toolbar + the bridge button).
+       The full-screen black overlay is added to the decor view so it covers
+       status line, toolbar and WebView alike -- a REAL black screen, not just
+       "allow the system timeout to happen", which is what the old '息屏播放'
+       button did and why Song reported "按了息屏开关不息屏". */
+    private void setBlackoutMode(boolean on) {
+        blackoutMode = on;
+        if (btnBlackout != null) btnBlackout.setText(on ? "后台播放 ✓" : "后台播放");
+        try {
+            ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            if (on && blackoutView == null) {
+                View v = new View(this);
+                v.setBackgroundColor(0xFF000000);
+                v.setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View x) { setBlackoutMode(false); }
+                });
+                decor.addView(v, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                blackoutView = v;
+                toast("已进入后台播放 · 屏幕可变黑，声音继续；点屏幕唤醒");
+            } else if (!on && blackoutView != null) {
+                decor.removeView(blackoutView);
+                blackoutView = null;
+            }
+        } catch (Throwable ignored) {}
+        holdPlaybackWakeLock(on);
+        if (tts != null) tts.setBlackout(on);
+        /* Mirror into the bridge button so both controls always agree. */
+        safeJs("window.__tfSetBlackout&&window.__tfSetBlackout(" +
+               (on ? "true" : "false") + ")");
+    }
+
+    private void holdPlaybackWakeLock(boolean on) {
+        try {
+            if (on) {
+                if (playbackWakeLock == null) {
+                    android.os.PowerManager pm =
+                            (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                    playbackWakeLock = pm.newWakeLock(
+                            android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                            "BoyaReader:background-playback");
+                    playbackWakeLock.setReferenceCounted(false);
+                }
+                if (!playbackWakeLock.isHeld()) playbackWakeLock.acquire();
+            } else if (playbackWakeLock != null && playbackWakeLock.isHeld()) {
+                playbackWakeLock.release();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @Override
-    public void onBackPressed() { goBackOrHome(); }
+    public void onBackPressed() {
+        if (blackoutMode) { setBlackoutMode(false); return; }
+        goBackOrHome();
+    }
 
     @Override
     protected void onDestroy() {
         progressHandler.removeCallbacks(progressTick);
         if (tts != null) { tts.shutdown(); tts.clearScreenLock(); }
+        holdPlaybackWakeLock(false);
         if (server != null) server.stop();
         if (web != null) web.destroy();
         super.onDestroy();

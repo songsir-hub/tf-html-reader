@@ -1,10 +1,13 @@
 /* Real-code test for assets/tts_bridge.js TOC navigation.
  * Run: node tests/verify_toc_click.js
  *
- * Mocks only enough DOM to prove what Song asked for: in Word a TOC entry needs
- * Ctrl+click, but in the reader ONE plain tap must jump to the chapter. Also
- * guards the v1.3.8 regression where init() returned early on empty chunks and
- * never bound TOC clicks at all.
+ * Mocks only enough DOM to prove what Song asked for:
+ *   v1.3.8  in Word a TOC entry needs Ctrl+click, but in the reader ONE plain
+ *           tap must jump to the chapter (no Ctrl, no double tap).
+ *   v1.3.9  after that jump, Back must return to the table of contents instead
+ *           of falling straight through to the library. v1.3.8 used
+ *           replaceState(), which adds NO history entry, so canGoBack() was
+ *           false and the first Back press skipped the document entirely.
  */
 'use strict';
 const fs = require('fs');
@@ -35,7 +38,9 @@ function el(extra) {
 
 const jumps = [];
 const prevented = { n: 0 };
-const replaces = [];
+const pushed = [];       // URLs passed to history.pushState
+const scrollTos = [];    // scroll positions restored on popstate
+let popHandler = null;
 
 const dest = el({
   id: 'tf-sec-1', textContent: '第一章 绪论',
@@ -95,24 +100,37 @@ const document = {
 const AndroidTts = {
   speak: function () {}, cancel: function () {}, pause: function () {},
   resume: function () {}, getVoices: function () { return '[]'; },
-  setVoice: function () {}, onState: function () {}
+  setVoice: function () {}, onState: function () {},
+  setScreenLock: function () {}, setBlackout: function () {}
 };
 
 const sandbox = {
   document: document, console: console, JSON: JSON, Math: Math,
   setTimeout: setTimeout, clearTimeout: clearTimeout,
-  addEventListener: function () {},
+  location: { href: 'http://127.0.0.1:38896/nce/doc.html' },
+  addEventListener: function (type, fn) { if (type === 'popstate') popHandler = fn; },
+  scrollTo: function (x, y) { scrollTos.push(y); },
   AndroidTts: AndroidTts,
-  history: { replaceState: function (a, b, url) { replaces.push(url); } }
+  history: {
+    /* replaceState only writes the return position; it must NOT create a step. */
+    replaceState: function () {},
+    pushState: function (state, title, url) { pushed.push(url); }
+  }
 };
 sandbox.window = sandbox;
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'assets', 'tts_bridge.js'), 'utf8');
-assert.ok(src.indexOf('e.preventDefault();\n              tfScrollTo(dest);') >= 0,
+assert.ok(src.indexOf('e.preventDefault();\n              tfJump(dest, href);') >= 0,
           'bridge must perform the jump in JS on a single tap');
 assert.ok(src.indexOf('if (!pageHasOwnTts()) bindTocClicks();') >= 0,
           'TOC binding must happen before the empty-chunks early return');
 assert.ok(!/ctrlKey/i.test(src), 'TOC navigation must not require Ctrl');
+assert.ok(src.indexOf('history.pushState(') >= 0,
+          'TOC jump must create a real history entry so Back returns to the TOC');
+assert.ok(src.indexOf('history.replaceState(null') < 0,
+          'replaceState(null, ...) was the v1.3.8 Back-key bug');
+assert.ok(src.indexOf('__tfTocReturn') >= 0 && src.indexOf('popstate') >= 0,
+          'popstate must restore the saved scroll position');
 /* 'dblclick' legitimately appears in a comment explaining why double-tap-to-READ
    is timed manually; only the TOC handler itself must be modifier-free. */
 const tocStart = src.indexOf('function bindTocClicks()');
@@ -137,8 +155,15 @@ setTimeout(function () {
     navHandler(tap(linkHref));
     assert.ok(jumps.indexOf('dest') >= 0, 'single tap on href did not jump to the target');
     assert.strictEqual(prevented.n, 1, 'native navigation was not suppressed exactly once');
-    assert.deepStrictEqual(replaces, ['#tf-sec-1'], 'hash not updated');
-    console.log('PASS  ONE plain tap on <a href="#..."> jumps (no Ctrl, no double tap)');
+    assert.deepStrictEqual(pushed, ['#tf-sec-1'],
+      'TOC jump did not push exactly one history entry (Back would leave the book)');
+    console.log('PASS  ONE plain tap jumps AND pushes a back entry (no Ctrl, no double tap)');
+
+    assert.strictEqual(typeof popHandler, 'function',
+      'popstate handler was not registered -- Back would not scroll back to TOC');
+    popHandler({ state: { __tfTocReturn: 432 } });
+    assert.deepStrictEqual(scrollTos, [432], 'Back did not restore the TOC scroll position');
+    console.log('PASS  Back restores the table-of-contents position');
 
     jumps.length = 0;
     navHandler(tap(linkPlain));
