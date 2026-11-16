@@ -117,6 +117,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private TtsBridge tts;
     private byte[] bridgeJs;
     private String baseUrl;
+    /* ACTION_VIEW ("打开方式"): one staged file, served from the app cache.
+       Reuses the FileIndex the API-19 build already ships, so the index
+       and the HTTP server stay untouched. */
+    private boolean singleFileMode = false;
+    private String singleFileName = null;
     /* v1.3.8: one-shot guard so a missing main document cannot bounce between
        the error page and the library forever. */
     private boolean recovered404 = false;
@@ -186,12 +191,28 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        /* 2026-11-16: appear in the system "打开方式" list. Stage the
+           incoming Uri into our own cache and serve just that one file.
+           Anything that fails falls through to the normal library flow. */
+        Intent incoming = getIntent();
+        Uri incomingUri = (incoming != null &&
+                Intent.ACTION_VIEW.equals(incoming.getAction())) ? incoming.getData() : null;
+        String staged = (incomingUri == null) ? null : stageIncoming(incomingUri);
+        singleFileMode = (staged != null);
+        singleFileName = staged;
+        if (incomingUri != null && !singleFileMode) {
+            Toast.makeText(this, "无法读取该文件（仅支持 HTML／TXT／DOCX／EPUB，且不超过 64MB）",
+                    Toast.LENGTH_LONG).show();
+        }
+
         disableServiceWorkers();
         buildUi();
 
         bridgeJs = readAsset("tts_bridge.js");
         zips = new ZipIndex(getContentResolver(), getCacheDir());
-        if (legacy) {
+        if (singleFileMode) {
+            index = new FileIndex(new File(getCacheDir(), "incoming"));
+        } else if (legacy) {
             /* API 19: no SAF picker. Auto-locate /Books on the storage root and
                serve it directly via java.io.File (legacy external-storage model). */
             File books = locateBooksDir();
@@ -242,7 +263,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            volume root -- Android 11+ refuses that grant and ColorOS greets them
            with "无法使用此文件夹" plus a disabled confirm button. Show our own
            one-line rule first, then open the picker inside a real folder. */
-        if (legacy) {
+        if (singleFileMode) {
+            treeGranted = true;
+            indexedInfo = "打开方式 · " + singleFileName;
+            updateStatus();
+            web.loadUrl(baseUrl + DocUtil.encodePath(singleFileName));
+        } else if (legacy) {
             /* No picker on old devices: the index was already built from /Books. */
             loadLegacyIndex();
         } else if (restored != null) {
@@ -251,6 +277,77 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             loadTree(restored, false);
         } else {
             showFirstRunGuide();
+        }
+    }
+
+    /** Resolve a display name for a content:// or file:// Uri. */
+    private String displayNameOf(Uri u) {
+        String last = u.getLastPathSegment();
+        if ("content".equals(u.getScheme())) {
+            android.database.Cursor c = null;
+            try {
+                c = getContentResolver().query(u, null, null, null, null);
+                if (c != null && c.moveToFirst()) {
+                    int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    if (i >= 0) {
+                        String s = c.getString(i);
+                        if (s != null && s.length() > 0) return s;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (c != null) { try { c.close(); } catch (Throwable ignored) {} }
+            }
+        }
+        return last;
+    }
+
+    /** Copy an ACTION_VIEW target into a private cache dir and return its name.
+        Returns null on ANY problem; the caller keeps the normal library UI. */
+    private String stageIncoming(Uri u) {
+        java.io.InputStream in = null;
+        java.io.FileOutputStream out = null;
+        try {
+            String name = displayNameOf(u);
+            if (name == null || name.length() == 0) return null;
+            name = new File(name).getName();
+            if (name.equals(".") || name.equals("..") ||
+                    name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) return null;
+            if (!DocUtil.openable(name)) return null;
+            File dir = new File(getCacheDir(), "incoming");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            File[] prev = dir.listFiles();
+            if (prev != null) {
+                for (int i = 0; i < prev.length; i++) {
+                    try { prev[i].delete(); } catch (Throwable ignored) {}
+                }
+            }
+            File dst = new File(dir, name);
+            in = getContentResolver().openInputStream(u);
+            if (in == null) return null;
+            out = new java.io.FileOutputStream(dst);
+            byte[] buf = new byte[64 * 1024];
+            long total = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 64L * 1024 * 1024) {
+                    out.close(); out = null;
+                    in.close(); in = null;
+                    dst.delete();
+                    return null;
+                }
+                out.write(buf, 0, n);
+            }
+            out.close(); out = null;
+            in.close(); in = null;
+            if (dst.length() == 0) { dst.delete(); return null; }
+            return name;
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (out != null) { try { out.close(); } catch (Throwable ignored) {} }
+            if (in != null) { try { in.close(); } catch (Throwable ignored) {} }
         }
     }
 
@@ -296,6 +393,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
         addButton(bar, "选目录", new View.OnClickListener() {
             public void onClick(View v) {
+                if (singleFileMode) {
+                    toast("当前为「打开方式」单文件模式，退出后重开可回书库");
+                    return;
+                }
                 /* Legacy (API < 21) has no picker: the app auto-reads /Books, so
                    pressing 选目录 just re-states that and lets the user retry. */
                 if (legacy) {
@@ -862,6 +963,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     private void loadTree(final Uri tree, final boolean reload) {
+        if (safIndex == null) {
+            toast("当前为「打开方式」单文件模式，退出后重开可回书库");
+            return;
+        }
         indexedInfo = "正在扫描目录…";
         updateStatus();
         new Thread(new Runnable() {

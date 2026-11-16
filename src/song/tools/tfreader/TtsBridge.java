@@ -229,39 +229,48 @@ public class TtsBridge {
     private void doSpeak(String id, String text, String lang, float rate) {
         try {
             String override = voiceOverride;
-            /* Cache key now carries the FULL locale tag (e.g. ja-JP, ko-KR, ru-RU) so
-               the engine only reconfigures when the language actually changes, not on
-               every sentence. Non-Latin scripts ride the "non-English" Web slot but
-               each still gets its own voice via the per-chunk locale from the JS. */
-            String cfgKey = (override == null) ? ("L:" + (lang == null ? "" : lang)) : ("V:" + override);
+            String langKey = (lang == null) ? "" : lang;
+            Locale loc = parseLocale(lang);
+            /* 2026-11-16 fix: the cache key must carry BOTH the voice AND the
+               language. The old "V:" + override form was constant for a whole
+               app session once the user picked a concrete voice, so a language
+               switch never reconfigured the engine: English paragraphs were
+               read by a Chinese voice, which spells short Latin tokens out
+               letter by letter. Language now always wins; a chosen voice is a
+               preference WITHIN its own language only. */
+            String cfgKey = "L:" + langKey + "|V:" + (override == null ? "" : override);
 
             /* setLanguage()/setVoice() can reload voice data synchronously on some
                engines. Re-running them for every sentence inserts an audible gap
                between sentences. Only reconfigure when the key actually changes
                (new session, new voice, or a language switch). */
             if (!cfgKey.equals(appliedCfg)) {
-                boolean voiceSet = false;
+                /* Establish the language first and UNCONDITIONALLY. A Voice carries
+                   its own locale; applying it afterwards would undo this, so only
+                   a voice matching the current paragraph's language is applied. */
+                try { tts.setLanguage(loc); }
+                catch (Throwable t) {
+                    try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
+                    catch (Throwable ignored) {}
+                }
                 if (override != null && ready) {
                     try {
                         Set<Voice> vs = tts.getVoices();
                         if (vs != null) {
                             for (Voice v : vs) {
-                                if (override.equals(v.getName())) {
-                                    tts.setVoice(v);
-                                    voiceSet = true;
-                                    break;
-                                }
+                                if (!override.equals(v.getName())) continue;
+                                Locale vl = v.getLocale();
+                                /* Engines that report no locale keep the old
+                                   behaviour (the user's pick is honoured). A
+                                   zh voice on an en sentence is exactly the
+                                   case that produced spelled-out letters. */
+                                if (vl != null && !vl.getLanguage().isEmpty() &&
+                                        !vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) continue;
+                                tts.setVoice(v);
+                                break;
                             }
                         }
                     } catch (Throwable ignored) {
-                    }
-                }
-                if (!voiceSet) {
-                    Locale loc = parseLocale(lang);
-                    try { tts.setLanguage(loc); }
-                    catch (Throwable t) {
-                        try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
-                        catch (Throwable ignored) {}
                     }
                 }
                 appliedCfg = cfgKey;
