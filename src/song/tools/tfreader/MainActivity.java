@@ -831,6 +831,35 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .show();
     }
 
+        /* 21:2x: choose the SAF starting folder from the ACTUAL storage layout.
+       getExternalFilesDirs() is a public API-19 call that needs no permission:
+       entry 0 is internal (/storage/emulated/...), any later MOUNTED entry is
+       a real removable card (/storage/<vol>/Android/data/...). That <vol> token
+       is exactly the root id the externalstorage DocumentsProvider expects in
+       a document id, so we can aim EXTRA_INITIAL_URI at that card's Books
+       without guessing a UUID or asking for MANAGE_EXTERNAL_STORAGE.
+       No removable card => "primary", i.e. internal storage (OPPO / vivo). */
+    private String removableVol() {
+        try {
+            File[] dirs = getExternalFilesDirs(null);
+            if (dirs == null) return null;
+            for (int i = 0; i < dirs.length; i++) {
+                File d = dirs[i];
+                if (d == null) continue;
+                String p = d.getAbsolutePath();
+                int k = p.indexOf("/storage/");
+                if (k < 0) continue;
+                String rest = p.substring(k + "/storage/".length());
+                int slash = rest.indexOf('/');
+                if (slash <= 0) continue;
+                String vol = rest.substring(0, slash);
+                if (vol.length() == 0 || "emulated".equals(vol)) continue;
+                if (d.isDirectory()) return vol;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     private void pickFolder() {
         try {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -839,15 +868,18 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
             i.putExtra("android.content.extra.SHOW_ADVANCED", true);
             /* API 26+: DocumentsUI treats EXTRA_INITIAL_URI as its starting
-               location. "primary:Documents" is a real folder that Android 11+
-               is willing to grant, so the root-level warning card never shows.
-               ROMs that ignore the hint just keep the old behaviour. */
+               location. 21:2x pick Books on the card when one is mounted,
+               otherwise Books on internal storage; both are real folders a
+               grant can be made on, so the root-level warning card stays away.
+               ROMs that ignore the hint keep the pre-21:2x behaviour. */
             if (Build.VERSION.SDK_INT >= 26) {
                 try {
+                    String vol = removableVol();
+                    String docId = (vol == null ? "primary" : vol) + ":Books";
                     Uri start = DocumentsContract.buildDocumentUriUsingTree(
                             DocumentsContract.buildTreeDocumentUri(
-                                    EXT_STORAGE_AUTHORITY, "primary:Documents"),
-                            "primary:Documents");
+                                    EXT_STORAGE_AUTHORITY, docId),
+                            docId);
                     i.putExtra(DocumentsContract.EXTRA_INITIAL_URI, start);
                 } catch (Throwable ignored) {}
             }
