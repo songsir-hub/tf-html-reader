@@ -47,6 +47,10 @@ assert.ok(/function setRate\(idx\) \{ rateIdx = idx; persistRate\(\); replayCurr
 assert.ok(/var cur = sel\.value \|\| voiceName/.test(js),
   'voice dropdown must preselect the restored voice when no live selection exists');
 
+/* ---------- 2b. 2.0x speed tier present ---------- */
+assert.ok(/var RATES = \[[^\]]*2\.0\s*\]/.test(js), 'RATES must include the 2.0x tier');
+assert.ok(/var RATE_LABELS = \[[^\]]*'2\.0×'/.test(js), 'RATE_LABELS must label the 2.0x tier');
+
 /* ---------- 3. define-before-use: RATES declared before restore IIFE runs ---------- */
 const ratesPos = js.indexOf('var RATES =');
 const restorePos = js.indexOf('function restoreReadingSetup()');
@@ -67,7 +71,7 @@ const fakeAndroid = {
    vars afterwards. RATES must exist before it runs. */
 const restoreIIFE = js.slice(js.indexOf('(function restoreReadingSetup()'), js.indexOf('function persistRate()'));
 const harness =
-  'var RATES=[0.8,1.0,1.25,1.5,1.75];' +
+  'var RATES=[0.8,1.0,1.25,1.5,1.75,2.0];' +
   'var rateIdx=1, voiceName="";' +
   restoreIIFE +
   '\nthis.__read = function(){ return {rateIdx:rateIdx, voiceName:voiceName}; };';
@@ -80,6 +84,10 @@ function runOnce() {
 let out = runOnce();
 assert.strictEqual(out.voiceName, 'zh-CN-YunxiNeural', 'voice must be restored from bridge');
 assert.strictEqual(out.rateIdx, 3, 'rate index must be restored from bridge');
+/* The new 2.0x tier is index 5 and must be restorable. */
+store.rate = 5;
+out = runOnce();
+assert.strictEqual(out.rateIdx, 5, '2.0x rate (index 5) must be restorable');
 /* Out-of-range rate must be ignored (falls back to default 1). */
 store.rate = 99;
 out = runOnce();
@@ -87,7 +95,7 @@ assert.strictEqual(out.rateIdx, 1, 'out-of-range rate must be ignored');
 /* Missing bridge must not throw and must keep defaults. */
 const sbNoBridge = { window: {} };
 vm.createContext(sbNoBridge);
-vm.runInContext('var RATES=[0.8,1.0,1.25,1.5,1.75];var rateIdx=1,voiceName="";' +
+vm.runInContext('var RATES=[0.8,1.0,1.25,1.5,1.75,2.0];var rateIdx=1,voiceName="";' +
   restoreIIFE + '\nthis.__read=function(){return {rateIdx:rateIdx,voiceName:voiceName};};', sbNoBridge);
 const outNB = sbNoBridge.__read();
 assert.strictEqual(outNB.rateIdx, 1, 'no bridge -> default rate');

@@ -165,8 +165,8 @@
   var MAXLEN = 300;
   var END_PUNCT = '\u3002\uFF1F\uFF01\uFF1B\u003B\u0021\u003F';
   var SOFT_PUNCT = '\u3001\uFF0C\u002C';
-  var RATES = [0.8, 1.0, 1.25, 1.5, 1.75];
-  var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×'];
+  var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
+  var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×'];
   var LABEL = {
     zh: { play: '读中文', pause: '暂停', resume: '续读', restart: '重读', stop: '停止', done: '已读完' },
     en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' }
