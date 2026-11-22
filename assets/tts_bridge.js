@@ -462,6 +462,11 @@
     markNow(s);
     render(); notifyState();
   }
+  /* v1.4.0: follow-along highlight + auto-scroll.
+     followOn defaults true. The native side may later flip it through a toolbar
+     switch; keeping it here means one place controls the behavior. */
+  var followOn = true;
+
   function clearMark(s) {
     if (s.lastEls) {
       for (var i = 0; i < s.lastEls.length; i++) {
@@ -473,6 +478,41 @@
     }
     s.lastEls = null; s.lastMarkIdx = -1;
   }
+
+  /* Fallback pages (no <p>/<h>/<li>) store chunks with el=null. Find the DOM
+     block holding this sentence by matching its text, so highlighting and
+     scrolling still work on plain-text / poorly-structured ebooks. */
+  function findElByText(ch) {
+    if (!ch || !ch.text) return null;
+    var probe = ch.text.replace(/\s+/g, '').slice(0, 24);
+    if (probe.length < 6) return null;
+    var nodes = document.querySelectorAll ?
+        document.querySelectorAll('p, h1, h2, h3, h4, h5, li, blockquote, div') : null;
+    if (!nodes || !nodes.length) return null;
+    for (var i = 0; i < nodes.length; i++) {
+      var t = (nodes[i].textContent || '').replace(/\s+/g, '');
+      if (t.indexOf(probe) >= 0) return nodes[i];
+    }
+    return null;
+  }
+
+  /* Scroll the highlighted block into view without yanking the page on every
+     sentence: only act when the block is actually near/outside the viewport. */
+  function followScroll(el) {
+    if (!followOn || !el || !el.getBoundingClientRect) return;
+    try {
+      var r = el.getBoundingClientRect();
+      var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      var topLimit = vh * 0.18, botLimit = vh * 0.82;
+      if (r.top < topLimit || r.top > botLimit) {
+        if (el.scrollIntoView) {
+          try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+          catch (e) { el.scrollIntoView(); }
+        }
+      }
+    } catch (e) {}
+  }
+
   function markNow(s) {
     /* Highlight the whole block (paragraph / heading / list item) that holds the
        current sentence. Per-sentence highlight required wrapping nested text in
@@ -483,9 +523,12 @@
     clearMark(s);
     s.lastMarkIdx = idx;
     var ch = s.chunks[idx];
-    if (!ch || !ch.el) return;
-    s.lastEls = [ch.el];
-    if (ch.el.className != null) ch.el.className = String(ch.el.className) + ' __tf_active';
+    if (!ch) return;
+    var el = ch.el || findElByText(ch);
+    if (!el) return;
+    s.lastEls = [el];
+    if (el.className != null) el.className = String(el.className) + ' __tf_active';
+    followScroll(el);
   }
   function finish(s) {
     s.playing = false; s.queue = []; clearStuck(s); clearMark(s);
@@ -781,7 +824,8 @@
     '.__tf_prog i{display:block;height:100%;width:0;background:var(--tf-fg,#8b6f47)}' +
     '.__tf_now{font-size:12px;color:var(--tf-bar-fg,#7a715f);flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
-    '.__tf_active{background:var(--tf-hl,#fdf3d8)!important;box-shadow:inset 3px 0 0 #b4402f}' +
+    '.__tf_active{background:var(--tf-hl,#ffe9a8)!important;box-shadow:inset 4px 0 0 #c0392b,' +
+      'inset 0 0 0 1px rgba(192,57,43,.28)!important;border-radius:3px}' +
     '.__tf_scoff{font:12px/1.2 inherit;padding:4px 9px;border-radius:5px;cursor:pointer;' +
       'border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff);' +
       'color:var(--tf-bar-fg,#2b3440);white-space:nowrap;margin-left:2px}' +
