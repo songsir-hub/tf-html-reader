@@ -366,6 +366,29 @@
   var S = { zh: newSession('zh'), en: newSession('en') };
   var rateIdx = 1, voiceName = '', barReady = false;
 
+  /* Restore the reading setup (voice + speed) saved by the native bridge. TTS
+     Server voices are engine-provided, so the saved name is only applied by the
+     native layer if the current engine still exposes it; otherwise it silently
+     falls back to Auto. This is why we keep the name here as well: the dropdown
+     below needs it to preselect the right <option>. */
+  (function restoreReadingSetup() {
+    try {
+      if (!window.AndroidTts) return;
+      if (typeof window.AndroidTts.getSavedVoice === 'function') {
+        var v = window.AndroidTts.getSavedVoice();
+        if (v) voiceName = v;
+      }
+      if (typeof window.AndroidTts.getSavedRate === 'function') {
+        var r = window.AndroidTts.getSavedRate();
+        if (typeof r === 'number' && r >= 0 && r < RATES.length) rateIdx = r;
+      }
+    } catch (e) {}
+  })();
+  function persistRate() {
+    try { if (window.AndroidTts && window.AndroidTts.saveRate) window.AndroidTts.saveRate(rateIdx); }
+    catch (e) {}
+  }
+
   function clearStuck(s) {
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
   }
@@ -497,9 +520,10 @@
     if (s.playing) pauseSession();
     else begin(lang, s.idx === 0 || s.idx >= s.chunks.length);
   }
-  function setRate(idx) { rateIdx = idx; replayCurrent(); }
+  function setRate(idx) { rateIdx = idx; persistRate(); replayCurrent(); }
   function setVoice(name) {
     voiceName = name;
+    /* The native setVoice() persists the name; no duplicate write needed here. */
     try { window.AndroidTts.setVoice(name); } catch (e) {}
     replayCurrent();
   }
@@ -805,7 +829,10 @@
       else if (vl.indexOf('en') === 0) en.push(nm);
       else other.push(nm);
     }
-    var cur = sel.value;
+    /* Preferred order: whatever is currently selected, else the voice restored
+       from persistent storage at startup. This makes the last-picked neural voice
+       reappear after an app restart without any flash of "Auto". */
+    var cur = sel.value || voiceName;
     var html = '<option value="">自动 / Auto</option>';
     if (zh.length) html += '<optgroup label="中文 zh">' + optItems(zh) + '</optgroup>';
     if (en.length) html += '<optgroup label="English en">' + optItems(en) + '</optgroup>';

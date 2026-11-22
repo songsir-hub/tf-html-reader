@@ -51,10 +51,25 @@ public class TtsBridge {
     private volatile String appliedCfg = null;
     private volatile float appliedRate = -1f;
 
+    /* Voice choice persists in the SAME SharedPreferences the activity uses, so a
+       picked neural voice (e.g. from TTS Server) survives app restart. Prefix with
+       tts_ to avoid colliding with the activity's theme/tree/last_file keys. */
+    private static final String PREF = "tf_reader";
+    private static final String KEY_VOICE = "tts_voice_name";
+    private static final String KEY_RATE = "tts_rate_idx";
+
     public TtsBridge(Activity act, WebView web, StateListener listener) {
         this.act = act;
         this.web = web;
         this.listener = listener;
+        /* Restore the last picked voice before any speech is attempted. The JS
+           layer also reads it to preselect the dropdown, but applying it here
+           closes the race where the user hits play before the page script runs. */
+        try {
+            String saved = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getString(KEY_VOICE, "");
+            if (saved != null && saved.length() > 0) voiceOverride = saved;
+        } catch (Throwable ignored) {}
         /* Android 4.4 and older are out of scope for reading aloud (user decision,
            2026-11-14). The only engine that can legally ship on the card (eSpeak NG
            1.51.1) installs there but cannot run, and those boxes have no system
@@ -168,6 +183,39 @@ public class TtsBridge {
     @JavascriptInterface
     public void setVoice(String name) {
         voiceOverride = (name == null || name.length() == 0) ? null : name;
+        /* Persist synchronously: a voice pick is rare, so commit() costs nothing
+           and guarantees the choice survives an immediate app kill. */
+        try {
+            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit().putString(KEY_VOICE, voiceOverride == null ? "" : voiceOverride).commit();
+        } catch (Throwable ignored) {}
+    }
+
+    /** JS reads this once at startup to preselect the voice dropdown. Returns ""
+        when the user never picked one (Auto). */
+    @JavascriptInterface
+    public String getSavedVoice() {
+        try {
+            return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getString(KEY_VOICE, "");
+        } catch (Throwable e) { return ""; }
+    }
+
+    /** Persist the reading rate index so the whole reading setup is remembered. */
+    @JavascriptInterface
+    public void saveRate(int idx) {
+        try {
+            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit().putInt(KEY_RATE, idx).commit();
+        } catch (Throwable ignored) {}
+    }
+
+    @JavascriptInterface
+    public int getSavedRate() {
+        try {
+            return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getInt(KEY_RATE, -1);
+        } catch (Throwable e) { return -1; }
     }
 
     /** Lets the injected bar mirror its state into the native status line. */
