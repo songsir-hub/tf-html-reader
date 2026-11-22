@@ -45,6 +45,12 @@ jobs:
       - name: Black-screen reading verification
         run: node tests/verify_blackout.js
 
+      - name: Voice + rate persistence verification
+        run: node tests/verify_voice_persist.js
+
+      - name: Follow-along highlight + auto-scroll verification
+        run: node tests/verify_follow.js
+
       - name: Build legacy unsigned -> signed APK
         run: bash build-legacy-apk.sh
 
