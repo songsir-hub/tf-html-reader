@@ -26,17 +26,18 @@ const js = R('assets/tts_bridge.js');
 const manifest = R('AndroidManifest.xml');
 
 /* ---------- 1. one global switch, on every page ---------- */
-assert.ok(/btnBlackout = addButton\(bar, "后台播放"/.test(main),
-  'toolbar must expose a 后台播放 button (visible on reading AND self-player pages)');
-assert.ok(/btnBlackout\.setText\(on \? "后台播放 ✓" : "后台播放"\)/.test(main),
-  'switch must show its on/off state');
+assert.ok(/btnBlackout = addButton\(bar, I18n\.t\(R\.string\.btn_blackout\),/.test(main),
+  'toolbar must expose a localized background-playback button (visible on reading AND self-player pages)');
+assert.ok(/btnBlackout\.setText\(on \? I18n\.t\(R\.string\.btn_blackout_on\) : I18n\.t\(R\.string\.btn_blackout\)\)/.test(main),
+  'switch must show its localized on/off state');
 /* Comments legitimately quote the OLD name when explaining the regression, so
    only assert on what the user can actually see on screen. */
+const stringsZh = R('res/values/strings.xml');
 assert.ok(js.indexOf('>息屏播放</button>') < 0 &&
           js.indexOf("'息屏播放 ✓'") < 0 &&
           main.indexOf('"息屏播放"') < 0 &&
-          main.indexOf('"后台播放"') > 0,
-  'old 息屏播放 user-facing wording must be gone, new 后台播放 present');
+          /<string name="btn_blackout">后台播放<\/string>/.test(stringsZh),
+  'old 息屏播放 wording must be gone, localized 后台播放 resource present');
 assert.ok(/setBlackoutMode\(!blackoutMode\)/.test(main), 'button must toggle the mode');
 assert.ok(/if \(blackoutMode\) \{ setBlackoutMode\(false\); return; \}/.test(main),
   'Back must wake the screen first instead of exiting the book');
@@ -62,7 +63,7 @@ assert.ok(/window\.__tfSetBlackout = function \(on\)/.test(js) &&
   'in-page button must call the same native switch');
 assert.ok(/__tfSetBlackout&&window\.__tfSetBlackout\(/.test(main),
   'native switch must mirror its state back into the in-page button');
-assert.ok(/'后台播放 ✓' : '后台播放'/.test(js), 'in-page button label must match');
+assert.ok(/UI_TXT\.blackoutOn : UI_TXT\.blackout/.test(js), 'in-page button label must use the localized labels');
 assert.ok(/setScreenLock\(playing\)/.test(js),
   'page must only report playback state; the native switch decides the flag');
 
@@ -124,8 +125,10 @@ assert.deepStrictEqual(r.calls, [false],
 console.log('PASS  paused audio releases the screen lock');
 
 /* ---------- 4. version ---------- */
-assert.ok(/android:versionCode="28"/.test(manifest) &&
-          /android:versionName="1.3.9"/.test(manifest), 'version not bumped to 1.3.9');
-console.log('PASS  manifest is 1.3.9 / versionCode 28');
+const VC = (manifest.match(/android:versionCode="([0-9]+)"/) || [])[1];
+const VN = (manifest.match(/android:versionName="([^"]+)"/) || [])[1];
+assert.ok(VC && Number(VC) >= 29 && VN === '1.5.0',
+  `version not bumped to 1.5.0 (got ${VN} / vc ${VC})`);
+console.log(`PASS  manifest is ${VN} / versionCode ${VC}`);
 
 console.log('\nALL PASS');

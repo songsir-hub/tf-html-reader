@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="__TF_UI_LANG__">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -39,26 +39,26 @@
 <div class="wrap">
 
   <h1>博雅阅读器<span class="en">Boya Reader</span></h1>
-  <p class="lead">本地离线阅读器 · Local offline reader</p>
+  <p class="lead">轻量级本地阅读器 · Lightweight local reader</p>
 
   <section>
     <h2>本阅读器特点<span class="en">Features</span></h2>
     <ul>
       <li>
-        <span class="cn">在安卓手机、平板上打开 HTML 及 EPUB 格式电子书、Word 文档、文本文件的本地阅读器。不联网、不下载、不收集、不上传任何数据。</span>
-        <span class="en">A local reader for Android phones and tablets that opens HTML &amp; EPUB e-books, Word documents, and text files. No network access, no downloads, no data collection, no uploads — fully offline.</span>
+        <span class="cn">在安卓手机、平板上的轻量级本地阅读器，仅一百多 KB 的小软件，可快速打开最常见的 EPUB 格式电子书，以及 HTML、DOCX、TXT 格式文件。无广告；阅读或利用终端内置 TTS 朗读时不收集、不上传任何数据（云端神经音色朗读需联网，文本发送语音服务方）。</span>
+        <span class="en">A lightweight local reader for Android phones and tablets. At just over 100 KB, this small app opens the most common EPUB e-books as well as HTML, DOCX, and TXT files quickly. No ads; reading or using the device's built-in TTS collects or uploads no data (cloud-based neural voice reading requires an internet connection, with the text sent to the speech service provider).</span>
       </li>
       <li>
         <span class="cn">能自动索引指定文件夹下的可阅读文件，列清单供选；可调整字号及背景色。</span>
         <span class="en">Automatically indexes readable files under a chosen folder and lists them for selection; font size and background color are adjustable.</span>
       </li>
       <li>
-        <span class="cn">可调用系统 TTS 朗读且能做到中英文分开朗读；语速五档；音色可选（跟随系统）。</span>
-        <span class="en">Uses the system TTS engine to read aloud, with separate / sequential Chinese–English reading; five speech-rate steps; voice selection follows the system.</span>
+        <span class="cn">可调用系统 TTS 朗读且能做到中英文分开朗读；语速六档（0.8× 至 2.0×）；音色可选（跟随系统）。在系统支持微软神经语音时（需搭配 TTS Server），可实现接近真人朗读效果；该音色由云端合成，需联网，文本会发送给语音服务方。</span>
+        <span class="en">Uses the system TTS engine to read aloud, with separate / sequential Chinese–English reading; six speech-rate steps (0.8× to 2.0×); voice selection follows the system. Where the system supports Microsoft neural voices (via TTS Server), near-human reading is available; these voices are synthesized in the cloud, require an internet connection, and the text is sent to the speech service provider.</span>
       </li>
       <li>
-        <span class="cn">可点正文任意一处，从那句读起且朗读时自动高亮当前段落。</span>
-        <span class="en">Tap anywhere in the body text to start reading from that sentence; the current paragraph is automatically highlighted while reading.</span>
+        <span class="cn">可点正文任意一处，从那句读起；朗读时自动高亮当前段落并跟随滚屏，支持后台播放；音色与语速自动记忆，DOCX 支持目录跳转。</span>
+        <span class="en">Tap anywhere in the body text to start reading from that sentence; the current paragraph is highlighted and the view follows along while reading. Background playback, automatic voice and rate memory, and DOCX table-of-contents navigation are supported.</span>
       </li>
     </ul>
   </section>
@@ -67,8 +67,8 @@
     <h2>使用小技巧<span class="en">Tips</span></h2>
     <ul>
       <li>
-        <span class="cn">附带可参考的新概念英语点读 HTML 模板，可自制有声读物，能优先调用本地音频文件播放。</span>
-        <span class="en">Includes a reference New Concept English point-reading HTML template so you can make your own audio books; it plays local audio files with priority.</span>
+        <span class="cn">附带新概念英语点读 HTML（含音频）及通用有声读物模板，可自制有声读物，本地播放无需联网，特别适合学习外语。可按需提供音频 HTML 有声读物定制服务。</span>
+        <span class="en">Includes New Concept English point-reading HTML (with audio) and a general audiobook template. You can make your own audiobooks that play locally without an internet connection — especially useful for language learning. Custom audiobook services are also available on request.</span>
       </li>
     </ul>
   </section>
@@ -77,20 +77,22 @@
     <h2>说明<span class="en">Notes</span></h2>
     <ul>
       <li>
-        <span class="cn">TTS 朗读声音用的是设备自带的语音引擎，音质取决于厂商预装版本，与程序本身无关；在装了更好引擎的设备上播放效果更好。</span>
-        <span class="en">TTS reading uses the device's built-in speech engine; audio quality depends on the manufacturer's preinstalled version and is unrelated to the app. Devices with a better engine sound better.</span>
+        <span class="cn">音质：TTS 朗读声音可选系统自带的语音引擎，音质取决于厂商预装版本；在联网状态下，搭配 TTS Server 可选用微软神经音色，达到接近真人的语音效果。</span>
+        <span class="en">Audio quality: TTS reading can use the device's built-in speech engine, whose quality depends on the manufacturer's preinstalled version. When online, Microsoft neural voices are available via TTS Server for near-human speech quality.</span>
       </li>
       <li>
-        <span class="cn">格式：现仅支持 html / htm、Word、EPUB、TXT 格式。</span>
-        <span class="en">Supported formats: currently html / htm, Word, EPUB, and TXT only.</span>
+        <span class="cn">格式：追求极致小巧高效，支持 html / htm、TXT、Markdown、Word（docx）、EPUB；PDF 等格式不适合小屏幕阅读，建议转成 EPUB 或 DOCX，对转换难度大的文件可提供转换服务。</span>
+        <span class="en">Formats: designed to be compact and efficient, the app supports html / htm, TXT, Markdown, Word (docx), and EPUB; formats such as PDF are less suitable for small screens, so converting to EPUB or DOCX is recommended, with a conversion service available for difficult files.</span>
       </li>
     </ul>
   </section>
 
   <section>
     <h2>使用授权<span class="en">License</span></h2>
-    <p class="cn">作为曾经的学生家长在业余时间顺手搞出的实用阅读工具，本软件版权所有，个人可免费使用但拒绝私自修改及商用（有相关需求可联系作者）。</p>
-    <p class="en">Made in spare time by a former parent of students as a practical reading tool. All rights reserved. Free for personal use; modification and commercial use without permission are not allowed (contact the author for such needs).</p>
+    <p class="cn">作为曾经的学生家长在业余时间顺手搞出的实用阅读工具，本软件以 GPL-3.0 协议开源：允许个人及商业使用、修改与再发布，衍生作品须同样以 GPL-3.0 开源。软件永久免费。</p>
+    <p class="en">Made in spare time by a former parent of students as a practical reading tool. Released under GPL-3.0: personal and commercial use, modification and redistribution are permitted; derivative works must be licensed under GPL-3.0 as well. The software is free.</p>
+    <p class="cn">许可证全文见仓库根目录的 <code>LICENSE</code> 文件，或查阅 <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL v3.0 官方页面</a>。</p>
+    <p class="en">The full license text is in the repository root as <code>LICENSE</code>, or on the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU GPL v3.0 official page</a>.</p>
   </section>
 
   <hr/>
@@ -99,10 +101,12 @@
     <h2>作者信息<span class="en">About the author</span></h2>
     <p class="cn">作者笔名：松朗</p>
     <p class="en">Author pen name: Songlang</p>
-    <p class="cn">网站：博雅小筑（<a href="https://songsir-hub.github.io/">https://songsir-hub.github.io/</a>）</p>
-    <p class="en">Website: 博雅小筑 (https://songsir-hub.github.io/)</p>
-    <p class="cn">邮箱：<a href="mailto:songview@foxmail.com">songview@foxmail.com</a></p>
-    <p class="en">Email: songview@foxmail.com</p>
+    <p class="cn">个人网站：博雅小筑（<a href="https://songsir-hub.github.io/">songsir-hub.github.io</a>）（某些网络可能访问困难）</p>
+    <p class="en">Personal website: Boya Xiaozhu (<a href="https://songsir-hub.github.io/">songsir-hub.github.io</a>) (may be inaccessible on some networks)</p>
+    <p class="cn">QQ 空间：<a href="https://user.qzone.qq.com/1397753106">https://user.qzone.qq.com/1397753106</a></p>
+    <p class="en">QQ Zone: https://user.qzone.qq.com/1397753106</p>
+    <p class="cn">邮箱：<a href="mailto:boyaware@qq.com">boyaware@qq.com</a></p>
+    <p class="en">Email: boyaware@qq.com</p>
   </section>
 
   <section class="meta">

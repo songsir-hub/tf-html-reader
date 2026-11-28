@@ -1,4 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">博雅阅读器</string>
+    <string name="theme_original">原样（书籍配色）</string>
+    <string name="theme_beige">米黄 · 羊皮纸</string>
+    <string name="theme_green">豆绿 · 护眼绿</string>
+    <string name="theme_bluegray">淡蓝灰</string>
+    <string name="theme_gray">浅灰 · 中性</string>
+    <string name="theme_dark">深灰 · 夜读</string>
+    <string name="theme_short_original">原样</string>
+    <string name="theme_short_beige">米黄</string>
+    <string name="theme_short_green">豆绿</string>
+    <string name="theme_short_bluegray">蓝灰</string>
+    <string name="theme_short_gray">浅灰</string>
+    <string name="theme_short_dark">深灰</string>
+    <string name="status_no_dir">未选择目录</string>
+    <string name="status_no_dir_hint">未选择目录 · 点「选目录」</string>
+    <string name="status_need_subfolder">需进入具体文件夹</string>
+    <string name="status_loading_books">正在读取 Books…</string>
+    <string name="status_scanning">正在扫描目录…</string>
+    <string name="err_unreadable">无法读取该文件（仅支持 HTML／TXT／DOCX／EPUB，且不超过 64MB）</string>
+    <string name="err_no_books">未找到存储卡根目录的 Books 文件夹，请创建后重启</string>
+    <string name="err_server_start">本地服务启动失败：</string>
+    <string name="status_open_mode">打开方式 · </string>
+    <string name="btn_pick_dir">选目录</string>
+    <string name="btn_catalog">目录</string>
+    <string name="btn_read">朗读</string>
+    <string name="btn_stop">停止</string>
+    <string name="btn_background">背景</string>
+    <string name="btn_about">关于</string>
+    <string name="btn_blackout">后台播放</string>
+    <string name="btn_blackout_on">后台播放 ✓</string>
+    <string name="toast_single_mode">当前为「打开方式」单文件模式，退出后重开可回书库</string>
+    <string name="toast_legacy_books">老机版自动读取存储卡根目录的 Books 文件夹</string>
+    <string name="toast_page_missing">页面没找到，已返回书库目录</string>
+    <string name="toast_self_player">本页自带播放与调速控件，无需 App 朗读</string>
+    <string name="tts_state_stopped">双击正文朗读 · 朗读已停止</string>
+    <string name="toast_no_tts">本机未安装语音引擎（TTS），朗读功能已自动隐藏</string>
+    <string name="status_prefix">博雅阅读 · </string>
+    <string name="status_progress"> · 进度 </string>
+    <string name="status_zoom"> · 字号 </string>
+    <string name="status_background">%% · 背景 </string>
+    <string name="toast_zoom_min">字号已到最小 50%%</string>
+    <string name="toast_zoom_max">字号已到最大 400%%</string>
+    <string name="dlg_reading_bg">阅读背景</string>
+    <string name="dlg_cancel">取消</string>
+    <string name="dlg_pick_folder">选择读物文件夹</string>
+    <string name="dlg_close">关闭</string>
+    <string name="dlg_choose_page">选择页面（共 </string>
+    <string name="dlg_pages_tail"> 个）</string>
+    <string name="dlg_pdf_title">PDF 转换建议</string>
+    <string name="dlg_got_it">知道了</string>
+    <string name="hint_filter">输入文件名关键词筛选</string>
+    <string name="toast_picker_fail">无法打开系统文件选择器：</string>
+    <string name="toast_grant_warn">目录授权未能持久化，下次启动可能需要重新选择</string>
+    <string name="toast_books_empty">Books 目录没有读取到文件，请放入读物后重启</string>
+    <string name="toast_dir_empty">该目录没有读取到文件，请改选 TF 卡内的子文件夹</string>
+    <string name="toast_pdf_only">该目录只有 PDF，点「目录」看转换建议</string>
+    <string name="toast_pdf_found">发现 </string>
+    <string name="toast_pdf_tail"> 个 PDF，本阅读器暂不支持 · 点这里看转换建议 →</string>
+    <string name="toast_back_to_last">已回到上次阅读</string>
+    <string name="toast_last_gone">上次阅读的文件已不在当前目录</string>
+    <string name="toast_no_readable">未找到可读文件（HTML / TXT / DOCX / EPUB）</string>
+    <string name="status_library">书库 </string>
+    <string name="status_files">文件 </string>
+    <string name="status_pdfs"> · PDF </string>
+    <string name="toast_about_fail">无法打开链接</string>
+    <string name="about_read_fail">读取失败</string>
+    <string name="about_version">&lt;p&gt;版本 Version：</string>
+    <string name="about_package">&lt;p&gt;包名 Package：</string>
+    <string name="about_signature">&lt;p&gt;签名证书 SHA-256 · Signing certificate：&lt;br/&gt;</string>
+    <string name="toast_blackout_on">已进入后台播放 · 屏幕可变黑，声音继续；点屏幕唤醒</string>
+    <string name="tts_no_lang_pack">语音引擎未安装中/英文语音包，朗读可能无声</string>
+    <string name="tts_init_fail">语音引擎初始化失败，朗读功能已隐藏：</string>
+    <string name="web_unreadable">无法读取这个文件。它可能不是标准的 </string>
+    <string name="web_old_doc">若是旧版 .doc 格式，请用 Word/WPS 另存为 .docx。</string>
+    <string name="web_not_found">没找到这个页面</string>
+    <string name="web_request_path">请求路径：</string>
+    <string name="web_not_found_tip">常见原因：TF 卡刚换过、文件被移动或改名，或目录授权指向了别的文件夹。</string>
+    <string name="web_back_library">返回书库目录</string>
+    <string name="web_pick_again">也可以点顶部「选目录」重新指定文件夹。</string>
+    <string name="web_tf_dir">TF 卡目录</string>
+    <string name="web_no_files">未找到可读文件。请点顶部「选目录」重新选择 TF 卡文件夹。</string>
+    <string name="web_pages"> 个页面</string>
+    <string name="fmt_untitled">未命名</string>
+    <string name="fmt_docx_meta">Word 文档 · </string>
+    <string name="fmt_chapter_prev">‹ 上一章</string>
+    <string name="fmt_chapter_toc">目录 </string>
+    <string name="fmt_chapter_next">下一章 ›</string>
+    <string name="fmt_chapter_last">已是最后一章</string>
+    <string name="fmt_epub_chapter">第 </string>
+    <string name="fmt_epub_chapter_tail"> 章</string>
+    <string-array name="theme_names">
+        <item>原样（书籍配色）</item>
+        <item>米黄 · 羊皮纸</item>
+        <item>豆绿 · 护眼绿</item>
+        <item>淡蓝灰</item>
+        <item>浅灰 · 中性</item>
+        <item>深灰 · 夜读</item>
+    </string-array>
+    <string-array name="theme_short">
+        <item>原样</item>
+        <item>米黄</item>
+        <item>豆绿</item>
+        <item>蓝灰</item>
+        <item>浅灰</item>
+        <item>深灰</item>
+    </string-array>
+    <string name="btn_language">语言</string>
+    <string name="lang_dialog_title">界面语言</string>
+    <string name="lang_follow_system">跟随系统</string>
+    <string name="lang_simplified">简体中文</string>
+    <string name="lang_english">English</string>
+    <string name="lang_traditional">繁體中文</string>
+    <string name="web_damaged">，或者文件已损坏。</string>
+    <string name="web_count_prefix">共 </string>
 </resources>

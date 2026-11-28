@@ -3,7 +3,9 @@
  * Guards the v1.4.0 follow-along highlight + auto-scroll feature (2026-11-22):
  *   1. markNow must resolve an element via text lookup when chunk.el is null.
  *   2. markNow must call followScroll after applying the highlight.
- *   3. followScroll must only scroll when the block is near/outside viewport.
+ *   3. followScroll must only scroll when the block is near/outside viewport,
+ *      and must subtract the fixed bottom TTS bar so the active line is not
+ *      hidden under it (v1.5.0 fix).
  *   4. highlight colour must be clearly visible (not the old too-pale #fdf3d8).
  * Executes the REAL extracted functions in a VM with fake DOM objects.
  */
@@ -22,8 +24,12 @@ assert.ok(/var el = ch\.el \|\| findElByText\(ch\)/.test(js),
 assert.ok(/function findElByText\(ch\)/.test(js) && /document\.querySelectorAll/.test(js),
   'text-lookup fallback must search the DOM');
 assert.ok(/followScroll\(el\);/.test(js), 'markNow must call followScroll after highlighting');
-assert.ok(/r\.top < topLimit \|\| r\.top > botLimit/.test(js),
-  'followScroll must gate on viewport position');
+assert.ok(/r\.top < topLimit \|\| rBottom > botLimit/.test(js),
+  'followScroll must gate on viewport position using the block bottom edge');
+assert.ok(/getElementById\('__tf_tts_bar'\)/.test(js),
+  'followScroll must measure the fixed bottom TTS bar height');
+assert.ok(/vh - barH - 6/.test(js) && /vh \* 0\.82/.test(js),
+  'followScroll must subtract bar height and fall back to 82% when no bar');
 assert.ok(js.indexOf('#fdf3d8') < 0, 'old too-pale highlight colour must be gone');
 assert.ok(/--tf-hl,#ffe9a8/.test(js), 'new visible highlight colour must be present');
 
@@ -51,21 +57,38 @@ const markSrc = slice('function markNow(s) {', 'function finish(s) {');
   assert.strictEqual(sb.find({ text: '' }), null, 'empty text must not match');
 }
 
-/* ---- followScroll: only scroll when out of the comfort band ---- */
-function scrollHappened(top) {
+/* ---- followScroll: comfort band, bottom bar, and bottom-edge check ---- */
+function scrollHappened(top, barH, bottom) {
+  bottom = (typeof bottom === 'number') ? bottom : top + 20;
   const el = {
-    getBoundingClientRect: () => ({ top: top }),
+    getBoundingClientRect: () => ({ top: top, bottom: bottom, height: bottom - top }),
     scrollIntoView: function () { this.__scrolled = true; }
   };
-  const sb = { window: { innerHeight: 1000 }, document: { documentElement: {} }, followOn: true };
+  /* A fixed bar of height barH; null means no bar (self-player page). */
+  const bar = barH ? { getBoundingClientRect: () => ({ height: barH }) } : null;
+  const sb = {
+    window: { innerHeight: 1000 },
+    document: { documentElement: {}, getElementById: (id) => (id === '__tf_tts_bar' ? bar : null) },
+    followOn: true
+  };
   vm.createContext(sb);
   vm.runInContext('var followOn = true;' + scrollSrc + '\nthis.run = followScroll;', sb);
   sb.run(el);
   return !!el.__scrolled;
 }
-assert.strictEqual(scrollHappened(500), false, 'block mid-screen -> no scroll');
-assert.strictEqual(scrollHappened(50), true, 'block near top -> scroll');
-assert.strictEqual(scrollHappened(900), true, 'block near bottom -> scroll');
+
+/* no bar -> fall back to 82% line (vh=1000 => 820) */
+assert.strictEqual(scrollHappened(500, 0), false, 'no bar, block mid-screen -> no scroll');
+assert.strictEqual(scrollHappened(50, 0), true, 'no bar, block near top -> scroll');
+assert.strictEqual(scrollHappened(900, 0), true, 'no bar, block near bottom -> scroll');
+
+/* bar present (120px) -> safe bottom = 1000 - 120 - 6 = 874 */
+assert.strictEqual(scrollHappened(830, 120), false,
+  'with bar, block above safe line -> no scroll');
+assert.strictEqual(scrollHappened(860, 120), true,
+  'with bar, top in old 82% band but under bar -> must scroll');
+assert.strictEqual(scrollHappened(700, 120, 900), true,
+  'with bar, top in view but bottom under bar -> must scroll by bottom edge');
 
 /* ---- markNow: null el + text fallback -> highlight + scroll ---- */
 {
@@ -73,13 +96,13 @@ assert.strictEqual(scrollHappened(900), true, 'block near bottom -> scroll');
   const fakeDoc = { querySelectorAll: () => [block] };
   let scrolled = false;
   block.scrollIntoView = () => { scrolled = true; };
-  block.getBoundingClientRect = () => ({ top: 50 });
+  block.getBoundingClientRect = () => ({ top: 50, bottom: 90, height: 40 });
   const s = {
     queue: [{ idx: 0 }], idx: 0, chunks: [{ text: '莱人是以部落名自居的东方族群', el: null }],
     lastMarkIdx: -1, lastEls: null
   };
-  const sb = { document: fakeDoc, window: { innerHeight: 1000 }, followOn: true,
-               document: Object.assign(fakeDoc, { documentElement: {} }) };
+  Object.assign(fakeDoc, { documentElement: {}, getElementById: () => null });
+  const sb = { document: fakeDoc, window: { innerHeight: 1000 }, followOn: true };
   vm.createContext(sb);
   const src = 'var followOn = true;' + clearSrc + findSrc + scrollSrc + markSrc +
     '\nthis.mark = markNow;';

@@ -246,11 +246,11 @@ public class LocalHttpServer {
                             "<style>body{margin:0;padding:24px;font:16px/1.8 system-ui," +
                             "\"PingFang SC\",\"Microsoft YaHei\",sans-serif;color:#333;background:#faf8f3}" +
                             "</style></head><body><h3>" + escapeHtml(title) + "</h3>" +
-                            "<p>无法读取这个文件。它可能不是标准的 " +
+                            "<p>" + I18n.t(R.string.web_unreadable) +
                             (FormatConverter.isEpub(rel) ? "EPUB" : "DOCX") +
-                            "，或者文件已损坏。</p>" +
-                            "<p style=\"color:#888;font-size:14px\">若是旧版 .doc 格式，" +
-                            "请用 Word/WPS 另存为 .docx。</p></body></html>";
+                            I18n.t(R.string.web_damaged) + "</p>" +
+                            "<p style=\"color:#888;font-size:14px\">" +
+                            I18n.t(R.string.web_old_doc) + "</p></body></html>";
                         write(out, method, 200, "OK", "text/html; charset=utf-8",
                                 bad.getBytes("UTF-8"), -1, -1, -1, null);
                         return;
@@ -367,14 +367,15 @@ public class LocalHttpServer {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
           .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-          .append("<title>没找到这个页面</title><style>")
+          .append("<title>" + I18n.t(R.string.web_not_found) + "</title><style>")
           .append("body{font:16px/1.8 system-ui,sans-serif;padding:22px;background:#faf8f4;color:#2b3440}")
           .append("h1{font-size:20px}code{background:#eee9dd;padding:2px 5px;word-break:break-all}")
           .append("a{color:#1a5c8a;text-decoration:none}p{color:#555}</style></head>")
-          .append("<body data-tf-dir=\"1\"><h1>没找到这个页面</h1>")
-          .append("<p>请求路径：<code>").append(escapeHtml(shown)).append("</code></p>")
-          .append("<p>常见原因：TF 卡刚换过、文件被移动或改名，或目录授权指向了别的文件夹。</p>")
-          .append("<p><a href=\"/\">返回书库目录</a>　·　也可以点顶部「选目录」重新指定文件夹。</p>")
+          .append("<body data-tf-dir=\"1\"><h1>" + I18n.t(R.string.web_not_found) + "</h1>")
+          .append("<p>" + I18n.t(R.string.web_request_path) + "<code>").append(escapeHtml(shown)).append("</code></p>")
+          .append("<p>" + I18n.t(R.string.web_not_found_tip) + "</p>")
+          .append("<p><a href=\"/\">" + I18n.t(R.string.web_back_library) +
+                  "</a>　·　" + I18n.t(R.string.web_pick_again) + "</p>")
           .append("</body></html>");
         write(out, method, 200, "OK", "text/html; charset=utf-8",
                 sb.toString().getBytes("UTF-8"), -1, -1, -1, null);
@@ -385,15 +386,15 @@ public class LocalHttpServer {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
           .append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-          .append("<title>TF 卡目录</title><style>")
+          .append("<title>" + I18n.t(R.string.web_tf_dir) + "</title><style>")
           .append("body{font:16px/1.8 system-ui,sans-serif;padding:18px;background:#faf8f4;color:#222}")
           .append("h1{font-size:20px}li{margin:8px 0}a{color:#1a5c8a;text-decoration:none}")
           .append("p{color:#666;font-size:14px}</style></head><body data-tf-dir=\"1\">")
           .append("<h1>TF 卡 / ").append(escapeHtml(dir.length() == 0 ? "/" : dir)).append("</h1>");
         if (all.isEmpty()) {
-            sb.append("<p>未找到可读文件。请点顶部「选目录」重新选择 TF 卡文件夹。</p>");
+            sb.append("<p>" + I18n.t(R.string.web_no_files) + "</p>");
         } else {
-            sb.append("<p>共 ").append(all.size()).append(" 个页面</p><ul>");
+            sb.append("<p>" + I18n.t(R.string.web_count_prefix)).append(all.size()).append(I18n.t(R.string.web_pages) + "</p><ul>");
             for (String rel : all) {
                 if (dir.length() > 0 && !rel.startsWith(dir)) continue;
                 /* Legacy: hide the modern index.html when an ES5 twin exists -- it

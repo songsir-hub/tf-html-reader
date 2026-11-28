@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">博雅閱讀器</string>
+    <string name="theme_original">原樣（書籍配色）</string>
+    <string name="theme_beige">米黃 · 羊皮紙</string>
+    <string name="theme_green">豆綠 · 護眼綠</string>
+    <string name="theme_bluegray">淡藍灰</string>
+    <string name="theme_gray">淺灰 · 中性</string>
+    <string name="theme_dark">深灰 · 夜讀</string>
+    <string name="theme_short_original">原樣</string>
+    <string name="theme_short_beige">米黃</string>
+    <string name="theme_short_green">豆綠</string>
+    <string name="theme_short_bluegray">藍灰</string>
+    <string name="theme_short_gray">淺灰</string>
+    <string name="theme_short_dark">深灰</string>
+    <string name="status_no_dir">未選擇目錄</string>
+    <string name="status_no_dir_hint">未選擇目錄 · 點「選目錄」</string>
+    <string name="status_need_subfolder">需進入具體資料夾</string>
+    <string name="status_loading_books">正在讀取 Books…</string>
+    <string name="status_scanning">正在掃描目錄…</string>
+    <string name="err_unreadable">無法讀取該檔案（僅支援 HTML／TXT／DOCX／EPUB，且不超過 64MB）</string>
+    <string name="err_no_books">找不到儲存根目錄的 Books 資料夾，請建立後重新啟動</string>
+    <string name="err_server_start">本機服務啟動失敗：</string>
+    <string name="status_open_mode">開啟方式 · </string>
+    <string name="btn_pick_dir">選目錄</string>
+    <string name="btn_catalog">目錄</string>
+    <string name="btn_read">朗讀</string>
+    <string name="btn_stop">停止</string>
+    <string name="btn_background">背景</string>
+    <string name="btn_about">關於</string>
+    <string name="btn_blackout">後台播放</string>
+    <string name="btn_blackout_on">後台播放 ✓</string>
+    <string name="toast_single_mode">目前為「開啟方式」單檔案模式，退出後重新開啟可回首頁</string>
+    <string name="toast_legacy_books">舊機版會自動讀取儲存根目錄的 Books 資料夾</string>
+    <string name="toast_page_missing">找不到頁面，已返回書庫目錄</string>
+    <string name="toast_self_player">本頁已有播放與速度控制，無需 App 朗讀</string>
+    <string name="tts_state_stopped">點兩下內文朗讀 · 朗讀已停止</string>
+    <string name="toast_no_tts">本機未安裝語音引擎（TTS），朗讀功能已自動隱藏</string>
+    <string name="status_prefix">博雅閱讀 · </string>
+    <string name="status_progress"> · 進度 </string>
+    <string name="status_zoom"> · 字級 </string>
+    <string name="status_background">%% · 背景 </string>
+    <string name="toast_zoom_min">字級已達最小 50%%</string>
+    <string name="toast_zoom_max">字級已達最大 400%%</string>
+    <string name="dlg_reading_bg">閱讀背景</string>
+    <string name="dlg_cancel">取消</string>
+    <string name="dlg_pick_folder">選擇讀物資料夾</string>
+    <string name="dlg_close">關閉</string>
+    <string name="dlg_choose_page">選擇頁面（共 </string>
+    <string name="dlg_pages_tail"> 頁）</string>
+    <string name="dlg_pdf_title">PDF 轉換建議</string>
+    <string name="dlg_got_it">知道了</string>
+    <string name="hint_filter">輸入檔名關鍵字篩選</string>
+    <string name="toast_picker_fail">無法開啟系統檔案選擇器：</string>
+    <string name="toast_grant_warn">資料夾授權未能保存，下次啟動可能需重新選擇</string>
+    <string name="toast_books_empty">Books 資料夾沒有讀到檔案，請放入讀物後重新啟動</string>
+    <string name="toast_dir_empty">此資料夾沒有讀到檔案，請改選 TF 卡內的子資料夾</string>
+    <string name="toast_pdf_only">此資料夾只有 PDF，點「目錄」看轉換建議</string>
+    <string name="toast_pdf_found">發現 </string>
+    <string name="toast_pdf_tail"> 個 PDF，本閱讀器暫不支援 · 點這裡看轉換建議 →</string>
+    <string name="toast_back_to_last">已回到上次閱讀</string>
+    <string name="toast_last_gone">上次閱讀的檔案已不在目前資料夾</string>
+    <string name="toast_no_readable">找不到可讀取檔案（HTML / TXT / DOCX / EPUB）</string>
+    <string name="status_library">書庫 </string>
+    <string name="status_files">檔案 </string>
+    <string name="status_pdfs"> · PDF </string>
+    <string name="toast_about_fail">無法開啟連結</string>
+    <string name="about_read_fail">讀取失敗</string>
+    <string name="about_version">&lt;p&gt;版本 Version：</string>
+    <string name="about_package">&lt;p&gt;包名 Package：</string>
+    <string name="about_signature">&lt;p&gt;簽章憑證 SHA-256 · Signing certificate：&lt;br/&gt;</string>
+    <string name="toast_blackout_on">已進入後台播放 · 螢幕可變黑，聲音繼續；點螢幕喚醒</string>
+    <string name="tts_no_lang_pack">語音引擎未安裝中／英文語音包，朗讀可能無聲</string>
+    <string name="tts_init_fail">語音引擎初始化失敗，朗讀功能已隱藏：</string>
+    <string name="web_unreadable">無法讀取這個檔案。它可能不是標準的 </string>
+    <string name="web_old_doc">若是舊版 .doc 格式，請用 Word/WPS 另存為 .docx。</string>
+    <string name="web_not_found">找不到這個頁面</string>
+    <string name="web_request_path">請求路徑：</string>
+    <string name="web_not_found_tip">常見原因：TF 卡剛換過、檔案被移動或改名，或資料夾授權指向其他資料夾。</string>
+    <string name="web_back_library">返回書庫目錄</string>
+    <string name="web_pick_again">也可點頂部「選目錄」重新指定資料夾。</string>
+    <string name="web_tf_dir">TF 卡目錄</string>
+    <string name="web_no_files">找不到可讀取檔案。請點頂部「選目錄」重新選擇 TF 卡資料夾。</string>
+    <string name="web_pages"> 個頁面</string>
+    <string name="fmt_untitled">未命名</string>
+    <string name="fmt_docx_meta">Word 文件 · </string>
+    <string name="fmt_chapter_prev">‹ 上一章</string>
+    <string name="fmt_chapter_toc">目錄 </string>
+    <string name="fmt_chapter_next">下一章 ›</string>
+    <string name="fmt_chapter_last">已是最後一章</string>
+    <string name="fmt_epub_chapter">第 </string>
+    <string name="fmt_epub_chapter_tail"> 章</string>
+    <string-array name="theme_names">
+        <item>原樣（書籍配色）</item>
+        <item>米黃 · 羊皮紙</item>
+        <item>豆綠 · 護眼綠</item>
+        <item>淡藍灰</item>
+        <item>淺灰 · 中性</item>
+        <item>深灰 · 夜讀</item>
+    </string-array>
+    <string-array name="theme_short">
+        <item>原樣</item>
+        <item>米黃</item>
+        <item>豆綠</item>
+        <item>藍灰</item>
+        <item>淺灰</item>
+        <item>深灰</item>
+    </string-array>
+    <string name="btn_language">語言</string>
+    <string name="lang_dialog_title">介面語言</string>
+    <string name="lang_follow_system">跟隨系統</string>
+    <string name="lang_simplified">簡體中文</string>
+    <string name="lang_english">English</string>
+    <string name="lang_traditional">繁體中文</string>
+    <string name="web_damaged">，或者檔案已損毀。</string>
+    <string name="web_count_prefix">共 </string>
+</resources>

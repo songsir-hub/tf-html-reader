@@ -165,10 +165,79 @@
   var MAXLEN = 300;
   var END_PUNCT = '\u3002\uFF1F\uFF01\uFF1B\u003B\u0021\u003F';
   var SOFT_PUNCT = '\u3001\uFF0C\u002C';
+var UI_LANG = 'zh-CN';
+try { if (window.AndroidTts && typeof window.AndroidTts.getUiLanguage === 'function') { UI_LANG = window.AndroidTts.getUiLanguage() || 'zh-CN'; } } catch (e) {}
+var UI_DICT = {
+  'zh-CN': {
+    playZh: "读中文",
+    pause: "暂停",
+    resume: "续读",
+    restart: "重读",
+    stop: "停止",
+    done: "已读完",
+    stateReading: "朗读中 · ",
+    stateStopped: "双击正文朗读 · 朗读已停止",
+    optAuto: "自动 / Auto",
+    groupZh: "中文 zh",
+    groupOther: "其他 / Other",
+    labelSpeed: "语速 / Speed",
+    labelVoice: "音色 / Voice",
+    blackout: "后台播放",
+    blackoutOn: "后台播放 ✓",
+    blackoutTitle: "默认朗读时屏幕常亮；开启后进入后台播放，可黑屏继续听，点屏幕唤醒",
+    sessions: "种语言",
+    langZh: "中文",
+    langEn: "English"
+  },
+  'en': {
+    playZh: "Read Chinese",
+    pause: "Pause",
+    resume: "Resume",
+    restart: "Re-read",
+    stop: "Stop",
+    done: "Finished",
+    stateReading: "Reading · ",
+    stateStopped: "Double-tap text to read · Reading stopped",
+    optAuto: "Auto",
+    groupZh: "Chinese zh",
+    groupOther: "Other",
+    labelSpeed: "Speed",
+    labelVoice: "Voice",
+    blackout: "Background playback",
+    blackoutOn: "Background playback ✓",
+    blackoutTitle: "Screen stays on while reading by default; when on, audio continues with the screen off. Tap the screen to wake.",
+    sessions: " languages",
+    langZh: "Chinese",
+    langEn: "English"
+  },
+  'zh-TW': {
+    playZh: "讀中文",
+    pause: "暫停",
+    resume: "續讀",
+    restart: "重讀",
+    stop: "停止",
+    done: "已讀完",
+    stateReading: "朗讀中 · ",
+    stateStopped: "點兩下內文朗讀 · 朗讀已停止",
+    optAuto: "自動 / Auto",
+    groupZh: "中文 zh",
+    groupOther: "其他 / Other",
+    labelSpeed: "語速 / Speed",
+    labelVoice: "音色 / Voice",
+    blackout: "後台播放",
+    blackoutOn: "後台播放 ✓",
+    blackoutTitle: "預設朗讀時螢幕常亮；開啟後進入後台播放，可關閉螢幕繼續聽，點螢幕喚醒。",
+    sessions: "種語言",
+    langZh: "中文",
+    langEn: "English"
+  },
+};
+var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
+
   var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
   var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×'];
   var LABEL = {
-    zh: { play: '读中文', pause: '暂停', resume: '续读', restart: '重读', stop: '停止', done: '已读完' },
+    zh: { play: UI_TXT.playZh, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done },
     en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' }
   };
 
@@ -177,7 +246,7 @@
      label reflects whatever locales that bucket actually contains instead of a
      hard-coded "English". */
   var LANG_NAME = {
-    'zh-CN': '读中文', 'en-US': 'Read English', 'ja-JP': '日本語', 'ko-KR': '한국어',
+    'zh-CN': UI_TXT.playZh, 'en-US': 'Read English', 'ja-JP': '日本語', 'ko-KR': '한국어',
     'fr-FR': 'Français', 'de-DE': 'Deutsch', 'ru-RU': 'Русский',
     'es-ES': 'Español', 'el-GR': 'Ελληνικά'
   };
@@ -187,8 +256,8 @@
       var l = chunks[i].lang || (lang === 'zh' ? 'zh-CN' : 'en-US');
       if (!seen[l]) { seen[l] = true; order.push(l); }
     }
-    if (order.length === 1) return LANG_NAME[order[0]] || (lang === 'zh' ? '读中文' : 'Read');
-    return (lang === 'zh' ? '读 ' : 'Read ') + order.length + ' 种语言';
+    if (order.length === 1) return LANG_NAME[order[0]] || (lang === 'zh' ? UI_TXT.playZh : 'Read');
+    return (lang === 'zh' ? '读 ' : 'Read ') + order.length + UI_TXT.sessions;
   }
 
   function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
@@ -503,8 +572,20 @@
     try {
       var r = el.getBoundingClientRect();
       var vh = window.innerHeight || document.documentElement.clientHeight || 0;
-      var topLimit = vh * 0.18, botLimit = vh * 0.82;
-      if (r.top < topLimit || r.top > botLimit) {
+      var topLimit = vh * 0.18;
+      /* The bottom TTS bar is position:fixed and its height changes when its
+         controls wrap on narrow screens. Measure it live instead of assuming
+         a fixed 82% viewport line, otherwise the active line hides under it. */
+      var barH = 0;
+      var bar = document.getElementById ? document.getElementById('__tf_tts_bar') : null;
+      if (bar && bar.getBoundingClientRect) {
+        try { barH = bar.getBoundingClientRect().height || 0; } catch (e) { barH = 0; }
+      }
+      var botLimit = barH > 0 ? (vh - barH - 6) : (vh * 0.82);
+      /* Judge the block's BOTTOM edge: a multi-line paragraph whose top is
+         still in view can already run under the bar. */
+      var rBottom = (typeof r.bottom === 'number') ? r.bottom : (r.top + (r.height || 0));
+      if (r.top < topLimit || rBottom > botLimit) {
         if (el.scrollIntoView) {
           try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
           catch (e) { el.scrollIntoView(); }
@@ -587,9 +668,9 @@
     /* Progress already lives in the injected bar. Keeping the native status
        line constant means the JS->Java bridge + TextView relayout happens once
        per session instead of once per sentence. */
-    var txt = s ? ('朗读中 · ' + (s.lang === 'zh' ? '中文' : 'English') +
+    var txt = s ? (UI_TXT.stateReading + (s.lang === 'zh' ? UI_TXT.langZh : UI_TXT.langEn) +
                    ' · ' + RATE_LABELS[rateIdx])
-                 : '双击正文朗读 · 朗读已停止';
+                 : UI_TXT.stateStopped;
     if (txt === lastStateText) return;
     lastStateText = txt;
     try { window.AndroidTts.onState(txt); } catch (e) {}
@@ -877,10 +958,10 @@
        from persistent storage at startup. This makes the last-picked neural voice
        reappear after an app restart without any flash of "Auto". */
     var cur = sel.value || voiceName;
-    var html = '<option value="">自动 / Auto</option>';
-    if (zh.length) html += '<optgroup label="中文 zh">' + optItems(zh) + '</optgroup>';
+    var html = '<option value="">' + UI_TXT.optAuto + '</option>';
+    if (zh.length) html += '<optgroup label="' + UI_TXT.groupZh + '">' + optItems(zh) + '</optgroup>';
     if (en.length) html += '<optgroup label="English en">' + optItems(en) + '</optgroup>';
-    if (other.length) html += '<optgroup label="其他 / Other">' + optItems(other) + '</optgroup>';
+    if (other.length) html += '<optgroup label="' + UI_TXT.groupOther + '">' + optItems(other) + '</optgroup>';
     sel.innerHTML = html;
     if (cur) { try { sel.value = cur; } catch (e) {} }
   }
@@ -897,14 +978,14 @@
     var bar = document.createElement('div');
     bar.id = '__tf_tts_bar';
     var html = '<div class="__tf_ctl">' +
-      '<label for="__tf_speed">语速 / Speed</label><select id="__tf_speed">';
+      '<label for="__tf_speed">' + UI_TXT.labelSpeed + '</label><select id="__tf_speed">';
     for (var i = 0; i < RATES.length; i++) {
       html += '<option value="' + i + '"' + (i === rateIdx ? ' selected' : '') + '>' + RATE_LABELS[i] + '</option>';
     }
-    html += '</select><label for="__tf_voice">音色 / Voice</label><select id="__tf_voice">' +
-            '<option value="">自动 / Auto</option></select>' +
+    html += '</select><label for="__tf_voice">' + UI_TXT.labelVoice + '</label><select id="__tf_voice">' +
+            '<option value="">' + UI_TXT.optAuto + '</option></select>' +
             '<button type="button" id="__tf_screenoff" class="__tf_scoff" ' +
-            'title="默认朗读时屏幕常亮；开启后进入后台播放，可黑屏继续听，点屏幕唤醒">后台播放</button></div>';
+            'title="' + UI_TXT.blackoutTitle + '">' + UI_TXT.blackout + '</button></div>';
 
     var keys = ['zh', 'en'];
     for (var k = 0; k < keys.length; k++) {
@@ -1009,7 +1090,7 @@
   function paintScreenBtn() {
     var btn = document.getElementById('__tf_screenoff');
     if (btn) {
-      btn.textContent = screenOffPlayback ? '后台播放 ✓' : '后台播放';
+      btn.textContent = screenOffPlayback ? UI_TXT.blackoutOn : UI_TXT.blackout;
       btn.className = screenOffPlayback ? '__tf_scoff on' : '__tf_scoff';
     }
   }

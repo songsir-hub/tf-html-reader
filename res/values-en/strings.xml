@@ -1,4 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Boya Reader</string>
+    <string name="theme_original">Original (book colors)</string>
+    <string name="theme_beige">Beige · Parchment</string>
+    <string name="theme_green">Soft green · Eye care</string>
+    <string name="theme_bluegray">Pale blue-gray</string>
+    <string name="theme_gray">Light gray · Neutral</string>
+    <string name="theme_dark">Dark gray · Night reading</string>
+    <string name="theme_short_original">Original</string>
+    <string name="theme_short_beige">Beige</string>
+    <string name="theme_short_green">Green</string>
+    <string name="theme_short_bluegray">Blue-gray</string>
+    <string name="theme_short_gray">Light gray</string>
+    <string name="theme_short_dark">Dark gray</string>
+    <string name="status_no_dir">No folder selected</string>
+    <string name="status_no_dir_hint">No folder selected · tap Choose folder</string>
+    <string name="status_need_subfolder">Open a specific folder</string>
+    <string name="status_loading_books">Reading Books…</string>
+    <string name="status_scanning">Scanning folder…</string>
+    <string name="err_unreadable">Cannot read this file (HTML/TXT/DOCX/EPUB only, max 64 MB)</string>
+    <string name="err_no_books">Books folder not found at the storage root; create it and restart</string>
+    <string name="err_server_start">Local server failed to start: </string>
+    <string name="status_open_mode">Open with · </string>
+    <string name="btn_pick_dir">Choose folder</string>
+    <string name="btn_catalog">Contents</string>
+    <string name="btn_read">Read aloud</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_background">Background</string>
+    <string name="btn_about">About</string>
+    <string name="btn_blackout">Background playback</string>
+    <string name="btn_blackout_on">Background playback ✓</string>
+    <string name="toast_single_mode">Single-file Open-with mode; exit and reopen to return to the library</string>
+    <string name="toast_legacy_books">Legacy build reads the Books folder at the storage root automatically</string>
+    <string name="toast_page_missing">Page not found; returned to the library</string>
+    <string name="toast_self_player">This page has its own playback and speed controls; App reading is not needed</string>
+    <string name="tts_state_stopped">Double-tap text to read · Reading stopped</string>
+    <string name="toast_no_tts">No speech engine (TTS) installed; reading controls are hidden</string>
+    <string name="status_prefix">Boya Reader · </string>
+    <string name="status_progress"> · Progress </string>
+    <string name="status_zoom"> · Text size </string>
+    <string name="status_background">%% · Background </string>
+    <string name="toast_zoom_min">Text size is already at the 50%% minimum</string>
+    <string name="toast_zoom_max">Text size is already at the 400%% maximum</string>
+    <string name="dlg_reading_bg">Reading background</string>
+    <string name="dlg_cancel">Cancel</string>
+    <string name="dlg_pick_folder">Choose the books folder</string>
+    <string name="dlg_close">Close</string>
+    <string name="dlg_choose_page">Choose a page (</string>
+    <string name="dlg_pages_tail"> pages)</string>
+    <string name="dlg_pdf_title">PDF conversion suggestions</string>
+    <string name="dlg_got_it">Got it</string>
+    <string name="hint_filter">Filter by file name</string>
+    <string name="toast_picker_fail">Cannot open the system file picker: </string>
+    <string name="toast_grant_warn">Folder permission was not persisted; you may need to choose it again</string>
+    <string name="toast_books_empty">No files found in Books; add books and restart</string>
+    <string name="toast_dir_empty">No files here; choose a subfolder on the TF card</string>
+    <string name="toast_pdf_only">Only PDFs here; tap Contents for conversion tips</string>
+    <string name="toast_pdf_found">Found </string>
+    <string name="toast_pdf_tail"> PDF files; not supported here · tap for conversion tips →</string>
+    <string name="toast_back_to_last">Resumed your last book</string>
+    <string name="toast_last_gone">The last book is no longer in this folder</string>
+    <string name="toast_no_readable">No readable files found (HTML / TXT / DOCX / EPUB)</string>
+    <string name="status_library">Library </string>
+    <string name="status_files">Files </string>
+    <string name="status_pdfs"> · PDF </string>
+    <string name="toast_about_fail">Cannot open the link</string>
+    <string name="about_read_fail">Read failed</string>
+    <string name="about_version">&lt;p&gt;Version：</string>
+    <string name="about_package">&lt;p&gt;Package：</string>
+    <string name="about_signature">&lt;p&gt;Signing certificate SHA-256：&lt;br/&gt;</string>
+    <string name="toast_blackout_on">Background playback on · the screen may turn off; tap to wake</string>
+    <string name="tts_no_lang_pack">The speech engine has no Chinese/English voice pack; reading may be silent</string>
+    <string name="tts_init_fail">Speech engine initialization failed; reading controls hidden: </string>
+    <string name="web_unreadable">Cannot read this file. It may not be a valid </string>
+    <string name="web_old_doc">If this is a legacy .doc file, save it as .docx with Word/WPS.</string>
+    <string name="web_not_found">Page not found</string>
+    <string name="web_request_path">Requested path: </string>
+    <string name="web_not_found_tip">Common causes: the TF card was replaced, the file moved or was renamed, or folder permission points elsewhere.</string>
+    <string name="web_back_library">Back to library</string>
+    <string name="web_pick_again">You can also tap Choose folder above to pick another folder.</string>
+    <string name="web_tf_dir">TF card contents</string>
+    <string name="web_no_files">No readable files. Tap Choose folder above to pick a TF card folder.</string>
+    <string name="web_pages"> pages</string>
+    <string name="fmt_untitled">Untitled</string>
+    <string name="fmt_docx_meta">Word document · </string>
+    <string name="fmt_chapter_prev">‹ Previous</string>
+    <string name="fmt_chapter_toc">Contents </string>
+    <string name="fmt_chapter_next">Next ›</string>
+    <string name="fmt_chapter_last">Last chapter</string>
+    <string name="fmt_epub_chapter">Chapter </string>
+    <string name="fmt_epub_chapter_tail"></string>
+    <string-array name="theme_names">
+        <item>Original (book colors)</item>
+        <item>Beige · Parchment</item>
+        <item>Soft green · Eye care</item>
+        <item>Pale blue-gray</item>
+        <item>Light gray · Neutral</item>
+        <item>Dark gray · Night reading</item>
+    </string-array>
+    <string-array name="theme_short">
+        <item>Original</item>
+        <item>Beige</item>
+        <item>Green</item>
+        <item>Blue-gray</item>
+        <item>Light gray</item>
+        <item>Dark gray</item>
+    </string-array>
+    <string name="btn_language">Language</string>
+    <string name="lang_dialog_title">App language</string>
+    <string name="lang_follow_system">Follow system</string>
+    <string name="lang_simplified">Simplified Chinese</string>
+    <string name="lang_english">English</string>
+    <string name="lang_traditional">Traditional Chinese</string>
+    <string name="web_damaged">, or the file is damaged.</string>
+    <string name="web_count_prefix">Total </string>
 </resources>

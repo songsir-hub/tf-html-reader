@@ -50,6 +50,9 @@ jobs:
       - name: Follow-along highlight + auto-scroll verification
         run: node tests/verify_follow.js
 
+      - name: Three-language UI parity verification
+        run: node tests/verify_i18n.js
+
       - name: Build unsigned -> signed APK
         run: bash build.sh
 

@@ -169,7 +169,7 @@ public class FormatConverter {
         boolean md = rel != null && (rel.toLowerCase(Locale.US).endsWith(".md")
                                   || rel.toLowerCase(Locale.US).endsWith(".markdown"));
         StringBuilder body = new StringBuilder(text.length() + 256);
-        body.append("<h1>").append(escapeHtml(title == null ? "未命名" : title)).append("</h1>");
+        body.append("<h1>").append(escapeHtml(title == null ? I18n.t(R.string.fmt_untitled) : title)).append("</h1>");
         body.append("<p class=\"meta\">").append(escapeHtml(rel == null ? "" : rel))
             .append("</p>");
 
@@ -267,8 +267,8 @@ public class FormatConverter {
         Map<String, String> rels = readDocxRels(c, docPath);
 
         StringBuilder body = new StringBuilder(8192);
-        body.append("<h1>").append(escapeHtml(title == null ? "未命名" : title)).append("</h1>");
-        body.append("<p class=\"meta\">Word 文档 · ")
+        body.append("<h1>").append(escapeHtml(title == null ? I18n.t(R.string.fmt_untitled) : title)).append("</h1>");
+        body.append("<p class=\"meta\">" + I18n.t(R.string.fmt_docx_meta))
             .append(escapeHtml(c.mount)).append("</p>");
 
         XmlPullParser p = newParser(xml);
@@ -756,7 +756,7 @@ public class FormatConverter {
     public byte[] epubToHtml(ZipIndex.Container c, String title) {
         if (c == null) return null;
         StringBuilder body = new StringBuilder(4096);
-        body.append("<h1>").append(escapeHtml(title == null ? "未命名" : title)).append("</h1>");
+        body.append("<h1>").append(escapeHtml(title == null ? I18n.t(R.string.fmt_untitled) : title)).append("</h1>");
         EpubInfo info = epubInfo(c);
         if (info.warning != null) {
             body.append(warn(info.warning));
@@ -768,7 +768,7 @@ public class FormatConverter {
         for (int i = 0; i < info.paths.size() && shown < MAX_CHAPTERS; i++) {
             String real = info.paths.get(i);
             String label = cleanLabel(info.titles.get(real));
-            if (label == null) label = "第 " + (shown + 1) + " 章";
+            if (label == null) label = I18n.t(R.string.fmt_epub_chapter) + (shown + 1) + I18n.t(R.string.fmt_epub_chapter_tail);
             String src = "/" + c.mount + "/" + real;
             body.append("<a href=\"").append(escapeHtml(encodeUrl(src))).append("\">")
                 .append("<span class=\"idx\">").append(shown + 1).append("</span>")
@@ -804,12 +804,12 @@ public class FormatConverter {
         StringBuilder h = new StringBuilder(1024);
         h.append("<style>").append(CHAPNAV_CSS).append("</style>");
         h.append("<div id=\"__tf_chapnav\">");
-        if (prev != null) h.append("<a href=\"").append(escapeHtml(prev)).append("\">‹ 上一章</a>");
-        else h.append("<a class=\"__dis\">‹ 上一章</a>");
-        h.append("<a href=\"").append(escapeHtml(toc)).append("\">目录 ")
+        if (prev != null) h.append("<a href=\"").append(escapeHtml(prev)).append("\">").append(I18n.t(R.string.fmt_chapter_prev)).append("</a>");
+        else h.append("<a class=\"__dis\">").append(I18n.t(R.string.fmt_chapter_prev)).append("</a>");
+        h.append("<a href=\"").append(escapeHtml(toc)).append("\">").append(I18n.t(R.string.fmt_chapter_toc))
          .append(idx + 1).append('/').append(info.paths.size()).append("</a>");
-        if (next != null) h.append("<a href=\"").append(escapeHtml(next)).append("\">下一章 ›</a>");
-        else h.append("<a class=\"__dis\">已是最后一章</a>");
+        if (next != null) h.append("<a href=\"").append(escapeHtml(next)).append("\">").append(I18n.t(R.string.fmt_chapter_next)).append("</a>");
+        else h.append("<a class=\"__dis\">").append(I18n.t(R.string.fmt_chapter_last)).append("</a>");
         h.append("</div>");
         return h.toString();
     }
@@ -1288,12 +1288,12 @@ public class FormatConverter {
 
     /** Best-effort display title from a filename (drops the extension). */
     public static String titleOf(String rel) {
-        if (rel == null) return "未命名";
+        if (rel == null) return I18n.t(R.string.fmt_untitled);
         String name = rel;
         int slash = name.lastIndexOf('/');
         if (slash >= 0) name = name.substring(slash + 1);
         int dot = name.lastIndexOf('.');
         if (dot > 0) name = name.substring(0, dot);
-        return name.length() == 0 ? "未命名" : name;
+        return name.length() == 0 ? I18n.t(R.string.fmt_untitled) : name;
     }
 }

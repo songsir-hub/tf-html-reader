@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private static final String KEY_THEME = "theme_idx";
     /* v1.3.0: relative URL path of the last opened page, e.g. "book.epub/ch1.xhtml". */
     private static final String KEY_LAST = "last_file";
+    private static final String KEY_LANG = "ui_lang";
     /* v1.2.9: authority of the platform external-storage DocumentsProvider.
        Used only to give ACTION_OPEN_DOCUMENT_TREE a grantable starting folder. */
     private static final String EXT_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
@@ -74,13 +75,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* v1.2.5: explicit reading backgrounds. Index 0 = "leave the book alone":
        no style is injected, so every var(--tf-*, <original>) in the bridge and
        the chapter bar falls back to the beige palette that was there before. */
-    private static final String[] THEME_NAMES = {
-            "原样（书籍配色）", "米黄 · 羊皮纸", "豆绿 · 护眼绿",
-            "淡蓝灰", "浅灰 · 中性", "深灰 · 夜读"
-    };
-    private static final String[] THEME_SHORT = {
-            "原样", "米黄", "豆绿", "蓝灰", "浅灰", "深灰"
-    };
+    private String[] themeNames() {
+        return getResources().getStringArray(R.array.theme_names);
+    }
+    private String[] themeShort() {
+        return getResources().getStringArray(R.array.theme_short);
+    }
     private static final int[] THEME_SWATCH = {
             0xFFFFFFFF, 0xFFF5EFE1, 0xFFE3EFDC,
             0xFFE8EEF3, 0xFFF0F0F0, 0xFF2E2E2E
@@ -134,13 +134,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private Button btnBlackout;
     private boolean blackoutMode = false;
     private View blackoutView;
-    /* Song 11-15: "后台播放" is not just cosmetic. A PARTIAL_WAKE_LOCK keeps
+    /* Song 11-15: I18n.t(R.string.btn_blackout) is not just cosmetic. A PARTIAL_WAKE_LOCK keeps
        the CPU awake after the screen turns off so WebView audio / the TTS
        engine actually keep speaking. Held ONLY while the switch is on. */
     private android.os.PowerManager.WakeLock playbackWakeLock;
     private int textZoom = 100;
     private int themeIdx = 0;
-    private String indexedInfo = "未选择目录";
+    private String indexedInfo = I18n.t(R.string.status_no_dir);
     private String ttsState = "";
     private static final long BACK_WINDOW_MS = 10000L;
 
@@ -188,8 +188,21 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     };
 
     @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        String setting = newBase.getSharedPreferences("tf_reader",
+                android.content.Context.MODE_PRIVATE).getString(KEY_LANG, "");
+        java.util.Locale loc = (Build.VERSION.SDK_INT < 21)
+                ? java.util.Locale.SIMPLIFIED_CHINESE : I18n.localeFor(setting);
+        java.util.Locale.setDefault(loc);
+        android.content.res.Configuration c = newBase.getResources().getConfiguration();
+        c.setLocale(loc);
+        super.attachBaseContext(newBase.createConfigurationContext(c));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        I18n.init(this);
 
         /* 2026-11-16: appear in the system "打开方式" list. Stage the
            incoming Uri into our own cache and serve just that one file.
@@ -201,7 +214,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         singleFileMode = (staged != null);
         singleFileName = staged;
         if (incomingUri != null && !singleFileMode) {
-            Toast.makeText(this, "无法读取该文件（仅支持 HTML／TXT／DOCX／EPUB，且不超过 64MB）",
+            Toast.makeText(this, I18n.t(R.string.err_unreadable),
                     Toast.LENGTH_LONG).show();
         }
 
@@ -221,7 +234,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             } else {
                 /* Books not found: serve an empty index and tell the user. */
                 index = new FileIndex(getCacheDir());
-                Toast.makeText(this, "未找到存储卡根目录的 Books 文件夹，请创建后重启",
+                Toast.makeText(this, I18n.t(R.string.err_no_books),
                         Toast.LENGTH_LONG).show();
             }
         } else {
@@ -242,13 +255,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             server.start();
             baseUrl = "http://127.0.0.1:" + server.getPort() + "/";
         } catch (Exception e) {
-            Toast.makeText(this, "本地服务启动失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, I18n.t(R.string.err_server_start) + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
         }
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
         themeIdx = sp.getInt(KEY_THEME, 0);
-        if (themeIdx < 0 || themeIdx >= THEME_NAMES.length) themeIdx = 0;
+        if (themeIdx < 0 || themeIdx >= themeNames().length) themeIdx = 0;
         updateStatus();
         String saved = sp.getString(KEY_TREE, null);
         final String lastPage = sp.getString(KEY_LAST, null);
@@ -265,7 +278,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            one-line rule first, then open the picker inside a real folder. */
         if (singleFileMode) {
             treeGranted = true;
-            indexedInfo = "打开方式 · " + singleFileName;
+            indexedInfo = I18n.t(R.string.status_open_mode) + singleFileName;
             updateStatus();
             web.loadUrl(baseUrl + DocUtil.encodePath(singleFileName));
         } else if (legacy) {
@@ -391,16 +404,16 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        addButton(bar, "选目录", new View.OnClickListener() {
+        addButton(bar, I18n.t(R.string.btn_pick_dir), new View.OnClickListener() {
             public void onClick(View v) {
                 if (singleFileMode) {
-                    toast("当前为「打开方式」单文件模式，退出后重开可回书库");
+                    toast(I18n.t(R.string.toast_single_mode));
                     return;
                 }
                 /* Legacy (API < 21) has no picker: the app auto-reads /Books, so
                    pressing 选目录 just re-states that and lets the user retry. */
                 if (legacy) {
-                    toast("老机版自动读取存储卡根目录的 Books 文件夹");
+                    toast(I18n.t(R.string.toast_legacy_books));
                     return;
                 }
                 /* Keep the same guidance if the user dismissed the first-run
@@ -408,19 +421,19 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 if (treeGranted) pickFolder(); else showFirstRunGuide();
             }
         });
-        addButton(bar, "目录", new View.OnClickListener() {
+        addButton(bar, I18n.t(R.string.btn_catalog), new View.OnClickListener() {
             public void onClick(View v) { showChapterList(); }
         });
-        /* v1.3.4: one top-level "朗读" only -- __tfReadAll() already plays zh
+        /* v1.3.4: one top-level I18n.t(R.string.btn_read) only -- __tfReadAll() already plays zh
            then en in sequence. The separate EN button duplicated the bottom
            bar's "读英文" session and is gone. */
-        btnRead = addButton(bar, "朗读", new View.OnClickListener() {
+        btnRead = addButton(bar, I18n.t(R.string.btn_read), new View.OnClickListener() {
             public void onClick(View v) {
                 if (selfPlayerPage) { showSelfPlayerHint(); return; }
                 safeJs("window.__tfReadAll&&window.__tfReadAll()");
             }
         });
-        btnStop = addButton(bar, "停止", new View.OnClickListener() {
+        btnStop = addButton(bar, I18n.t(R.string.btn_stop), new View.OnClickListener() {
             public void onClick(View v) {
                 if (selfPlayerPage) { showSelfPlayerHint(); return; }
                 stopReading();
@@ -432,14 +445,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, "A-", new View.OnClickListener() {
             public void onClick(View v) { changeZoom(-15); }
         });
-        addButton(bar, "背景", new View.OnClickListener() {
+        addButton(bar, I18n.t(R.string.btn_background), new View.OnClickListener() {
             public void onClick(View v) { showThemeDialog(); }
         });
-        addButton(bar, "关于", new View.OnClickListener() {
+        addButton(bar, I18n.t(R.string.btn_about), new View.OnClickListener() {
             public void onClick(View v) { showAbout(); }
         });
-        btnBlackout = addButton(bar, "后台播放", new View.OnClickListener() {
+        btnBlackout = addButton(bar, I18n.t(R.string.btn_blackout), new View.OnClickListener() {
             public void onClick(View v) { setBlackoutMode(!blackoutMode); }
+        });
+        addButton(bar, I18n.t(R.string.btn_language), new View.OnClickListener() {
+            public void onClick(View v) { showLanguageDialog(); }
         });
         /* v1.3.5: no in-app "返回" button -- it duplicated the system back
            key exactly. All navigation now goes through onBackPressed(). */
@@ -570,7 +586,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (baseUrl == null || web == null || recovered404) return;
         recovered404 = true;
         stopReading();
-        toast("页面没找到，已返回书库目录");
+        toast(I18n.t(R.string.toast_page_missing));
         web.loadUrl(baseUrl);
         progressHandler.postDelayed(new Runnable() {
             public void run() { recovered404 = false; }
@@ -594,7 +610,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     private void showSelfPlayerHint() {
-        Toast.makeText(this, "本页自带播放与调速控件，无需 App 朗读", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, I18n.t(R.string.toast_self_player), Toast.LENGTH_SHORT).show();
     }
 
     private void applySelfPlayerUi(boolean own) {
@@ -638,7 +654,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (tts != null) tts.stopAll();
         safeJs("window.__tfStopAll&&window.__tfStopAll()");
         if (!ttsAvailable) return;   // never claim "double-tap to read" is possible
-        ttsState = "双击正文朗读 · 朗读已停止";
+        ttsState = I18n.t(R.string.tts_state_stopped);
         updateStatus();
     }
 
@@ -671,7 +687,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            silent instead of nagging on every launch. */
         if (!legacyNoTts) {
             Toast.makeText(this,
-                    "本机未安装语音引擎（TTS），朗读功能已自动隐藏",
+                    I18n.t(R.string.toast_no_tts),
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -682,17 +698,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            · 字号X% · 背景Y". The reading state is no longer repeated here -- it
            lives on the TTS bar, which now hides itself when not reading. The
            library label is dropped too; it was the main reason the line wrapped. */
-        status.setText("博雅阅读 · " + indexedInfo +
-                (progressPercent >= 0 ? " · 进度 " + progressPercent + "%" : "") +
-                " · 字号 " + textZoom + "% · 背景 " + THEME_SHORT[themeIdx]);
+        status.setText(I18n.t(R.string.status_prefix) + indexedInfo +
+                (progressPercent >= 0 ? I18n.t(R.string.status_progress) + progressPercent + "%" : "") +
+                I18n.t(R.string.status_zoom) + textZoom + I18n.t(R.string.status_background) + themeShort()[themeIdx]);
     }
 
     private void changeZoom(int delta) {
         int next = textZoom + delta;
         /* The old 200% ceiling made A+ stop responding on large EPUB pages.
            Allow genuine large print; only the physical sanity bounds remain. */
-        if (next < 50) { next = 50; toast("字号已到最小 50%"); }
-        if (next > 400) { next = 400; toast("字号已到最大 400%"); }
+        if (next < 50) { next = 50; toast(I18n.t(R.string.toast_zoom_min)); }
+        if (next > 400) { next = 400; toast(I18n.t(R.string.toast_zoom_max)); }
         if (next == textZoom) return;
         textZoom = next;
         web.getSettings().setTextZoom(textZoom);
@@ -701,9 +717,34 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     /* ===================== v1.2.5 reading backgrounds ===================== */
 
+    private void showLanguageDialog() {
+        final String[] codes = { "", "zh-CN", "en", "zh-TW" };
+        final String[] names = {
+                I18n.t(R.string.lang_follow_system),
+                I18n.t(R.string.lang_simplified),
+                I18n.t(R.string.lang_english),
+                I18n.t(R.string.lang_traditional)
+        };
+        String cur = getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_LANG, "");
+        int checked = 0;
+        for (int i = 0; i < codes.length; i++) if (codes[i].equals(cur)) checked = i;
+        new AlertDialog.Builder(this)
+                .setTitle(I18n.t(R.string.lang_dialog_title))
+                .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        getSharedPreferences(PREF, MODE_PRIVATE).edit()
+                                .putString(KEY_LANG, codes[which]).commit();
+                        d.dismiss();
+                        recreate();
+                    }
+                })
+                .setNegativeButton(I18n.t(R.string.dlg_cancel), null)
+                .show();
+    }
+
     private void showThemeDialog() {
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(
-                this, android.R.layout.simple_list_item_single_choice, THEME_NAMES) {
+                this, android.R.layout.simple_list_item_single_choice, themeNames()) {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 View v = super.getView(position, convertView, parent);
@@ -719,21 +760,21 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             }
         };
         new AlertDialog.Builder(this)
-                .setTitle("阅读背景")
+                .setTitle(I18n.t(R.string.dlg_reading_bg))
                 .setSingleChoiceItems(adapter, themeIdx, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
                         chooseTheme(which);
                         d.dismiss();
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(I18n.t(R.string.dlg_cancel), null)
                 .show();
     }
 
     /* NOT named setTheme(): android.content.Context already has a public
        setTheme(int), and a private overload cannot override it (javac error). */
     private void chooseTheme(int idx) {
-        if (idx < 0 || idx >= THEME_NAMES.length) return;
+        if (idx < 0 || idx >= themeNames().length) return;
         themeIdx = idx;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_THEME, idx).commit();
         applyTheme();
@@ -812,7 +853,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
        folder instead of at the volume root. */
     private void showFirstRunGuide() {
         new AlertDialog.Builder(this)
-                .setTitle("选择读物文件夹")
+                .setTitle(I18n.t(R.string.dlg_pick_folder))
                 .setMessage("建议在存储或 TF 卡的根目录里建一个 Books 文件夹，把书都放进去；App 会自动把它当作书库。\n\n"
                         + "请指定一个存放读物的文件夹。在接下来的系统窗口里，请【进入一个具体文件夹】"
                         + "（优先选 Books）再点「使用此文件夹」。\n"
@@ -824,7 +865,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 })
                 .setNegativeButton("稍后", new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int w) {
-                        indexedInfo = "未选择目录 · 点「选目录」";
+                        indexedInfo = I18n.t(R.string.status_no_dir_hint);
                         updateStatus();
                     }
                 })
@@ -885,7 +926,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             }
             startActivityForResult(i, REQ_TREE);
         } catch (Exception e) {
-            toast("无法打开系统文件选择器：" + e.getMessage());
+            toast(I18n.t(R.string.toast_picker_fail) + e.getMessage());
         }
     }
 
@@ -910,7 +951,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (resultCode != RESULT_OK || data == null) {
             /* Cancelled: never loop the picker. Leave a visible way back. */
             if (!treeGranted) {
-                indexedInfo = "未选择目录 · 点「选目录」";
+                indexedInfo = I18n.t(R.string.status_no_dir_hint);
                 updateStatus();
             }
             return;
@@ -918,7 +959,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         Uri tree = data.getData();
         if (tree == null) return;
         if (isBlockedRoot(tree)) {
-            indexedInfo = "需进入具体文件夹";
+            indexedInfo = I18n.t(R.string.status_need_subfolder);
             updateStatus();
             toast("存储根目录 / Download 不能作为书库，请进入一个具体文件夹后再选");
             return;
@@ -926,7 +967,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         try {
             getContentResolver().takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION);
         } catch (Exception e) {
-            toast("目录授权未能持久化，下次启动可能需要重新选择");
+            toast(I18n.t(R.string.toast_grant_warn));
         }
         treeGranted = true;
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putString(KEY_TREE, tree.toString()).commit();
@@ -971,7 +1012,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         the status line and open the reader root (server prefers index.legacy.html
         when present). */
     private void loadLegacyIndex() {
-        indexedInfo = "正在读取 Books…";
+        indexedInfo = I18n.t(R.string.status_loading_books);
         updateStatus();
         new Thread(new Runnable() {
             public void run() {
@@ -981,11 +1022,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     public void run() {
                         resetBackStage();
                         int pdfs = index.getPdfCount();
-                        libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
-                        indexedInfo = "文件 " + n
-                                + (pdfs > 0 ? " · PDF " + pdfs : "");
+                        libraryInfo = lib.length() > 0 ? I18n.t(R.string.status_library) + lib + " · " : "";
+                        indexedInfo = I18n.t(R.string.status_files) + n
+                                + (pdfs > 0 ? I18n.t(R.string.status_pdfs) + pdfs : "");
                         updateStatus();
-                        if (n == 0) toast("Books 目录没有读取到文件，请放入读物后重启");
+                        if (n == 0) toast(I18n.t(R.string.toast_books_empty));
                         stopReading();
                         web.loadUrl(baseUrl);
                     }
@@ -996,10 +1037,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void loadTree(final Uri tree, final boolean reload) {
         if (safIndex == null) {
-            toast("当前为「打开方式」单文件模式，退出后重开可回书库");
+            toast(I18n.t(R.string.toast_single_mode));
             return;
         }
-        indexedInfo = "正在扫描目录…";
+        indexedInfo = I18n.t(R.string.status_scanning);
         updateStatus();
         new Thread(new Runnable() {
             public void run() {
@@ -1011,12 +1052,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     public void run() {
                         resetBackStage();
                         int pdfs = index.getPdfCount();
-                        libraryInfo = lib.length() > 0 ? "书库 " + lib + " · " : "";
-                        indexedInfo = "文件 " + n
-                                + (pdfs > 0 ? " · PDF " + pdfs : "");
+                        libraryInfo = lib.length() > 0 ? I18n.t(R.string.status_library) + lib + " · " : "";
+                        indexedInfo = I18n.t(R.string.status_files) + n
+                                + (pdfs > 0 ? I18n.t(R.string.status_pdfs) + pdfs : "");
                         updateStatus();
-                        if (n == 0 && pdfs > 0) toast("该目录只有 PDF，点「目录」看转换建议");
-                        else if (n == 0) toast("该目录没有读取到文件，请改选 TF 卡内的子文件夹");
+                        if (n == 0 && pdfs > 0) toast(I18n.t(R.string.toast_pdf_only));
+                        else if (n == 0) toast(I18n.t(R.string.toast_dir_empty));
                         stopReading();
                         /* v1.3.0: restore the last page only after the index has
                            been rebuilt, and only if that file is still in the
@@ -1038,10 +1079,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                             }
                             if (exists) {
                                 web.loadUrl(baseUrl + want);
-                                toast("已回到上次阅读");
+                                toast(I18n.t(R.string.toast_back_to_last));
                             } else {
                                 web.loadUrl(baseUrl);
-                                toast("上次阅读的文件已不在当前目录");
+                                toast(I18n.t(R.string.toast_last_gone));
                             }
                         } else if (reload || web.getUrl() == null) web.loadUrl(baseUrl);
                         else web.reload();
@@ -1058,7 +1099,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         if (files.isEmpty()) {
             /* A card containing only PDFs would otherwise look empty. */
             if (index.getPdfCount() > 0) showPdfHint();
-            else toast("未找到可读文件（HTML / TXT / DOCX / EPUB）");
+            else toast(I18n.t(R.string.toast_no_readable));
             return;
         }
 
@@ -1069,7 +1110,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         int pdfs = index.getPdfCount();
         if (pdfs > 0) {
             TextView hint = new TextView(this);
-            hint.setText("发现 " + pdfs + " 个 PDF，本阅读器暂不支持 · 点这里看转换建议 →");
+            hint.setText(I18n.t(R.string.toast_pdf_found) + pdfs + I18n.t(R.string.toast_pdf_tail));
             hint.setTextColor(0xFF7A5200);
             hint.setBackgroundColor(0xFFFFF2D2);
             hint.setTextSize(13);
@@ -1081,7 +1122,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         final EditText filter = new EditText(this);
-        filter.setHint("输入文件名关键词筛选");
+        filter.setHint(I18n.t(R.string.hint_filter));
         filter.setSingleLine(true);
         box.addView(filter, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1109,9 +1150,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         });
 
         final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("选择页面（共 " + files.size() + " 个）")
+                .setTitle(I18n.t(R.string.dlg_choose_page) + files.size() + I18n.t(R.string.dlg_pages_tail))
                 .setView(box)
-                .setNegativeButton("关闭", null)
+                .setNegativeButton(I18n.t(R.string.dlg_close), null)
                 .show();
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             public void onItemClick(AdapterView<?> parent, View v, int pos, long id) {
@@ -1144,9 +1185,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
           + "· 转好的文件放进已授权的读物文件夹，点「目录」就能看到。\n"
           + "· 只是偶尔看一次，用手机上其他 PDF 阅读器打开即可，不必转换。";
         new AlertDialog.Builder(this)
-                .setTitle("PDF 转换建议")
+                .setTitle(I18n.t(R.string.dlg_pdf_title))
                 .setMessage(msg)
-                .setPositiveButton("知道了", null)
+                .setPositiveButton(I18n.t(R.string.dlg_got_it), null)
                 .show();
     }
 
@@ -1205,6 +1246,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void showAbout() {
         String html = new String(readAsset("about.html"),
                 java.nio.charset.StandardCharsets.UTF_8);
+        html = html.replace("__TF_UI_LANG__", I18n.langCode(this,
+                getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_LANG, "")));
         html = html.replace("<div id=\"__tf_sign_body\"></div>",
                 "<div id=\"__tf_sign_body\">" + buildSignatureInfo() + "</div>");
         WebView page = new WebView(this);
@@ -1225,9 +1268,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         page.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, h));
         new AlertDialog.Builder(this)
-                .setTitle("关于")
+                .setTitle(I18n.t(R.string.btn_about))
                 .setView(page)
-                .setPositiveButton("关闭", null)
+                .setPositiveButton(I18n.t(R.string.dlg_close), null)
                 .show();
     }
 
@@ -1236,7 +1279,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         String scheme = u.getScheme();
         if ("http".equals(scheme) || "https".equals(scheme) || "mailto".equals(scheme)) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, u)); }
-            catch (Exception e) { toast("无法打开链接"); }
+            catch (Exception e) { toast(I18n.t(R.string.toast_about_fail)); }
         }
         return true;
     }
@@ -1247,7 +1290,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         String ver = "?";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
         catch (Exception ignored) {}
-        String fp = "读取失败";
+        String fp = I18n.t(R.string.about_read_fail);
         try {
             Signature[] sigs;
             if (Build.VERSION.SDK_INT >= 28) {
@@ -1266,9 +1309,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 fp = sb.toString();
             }
         } catch (Throwable ignored) {}
-        return "<p>版本 Version：" + ver + "</p>"
-                + "<p>包名 Package：" + getPackageName() + "</p>"
-                + "<p>签名证书 SHA-256 · Signing certificate：<br/>"
+        return I18n.t(R.string.about_version) + ver + "</p>"
+                + I18n.t(R.string.about_package) + getPackageName() + "</p>"
+                + I18n.t(R.string.about_signature)
                 + "<code style=\"font-size:11px;word-break:break-all\">" + fp + "</code></p>";
     }
 
@@ -1324,7 +1367,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
        button did and why Song reported "按了息屏开关不息屏". */
     private void setBlackoutMode(boolean on) {
         blackoutMode = on;
-        if (btnBlackout != null) btnBlackout.setText(on ? "后台播放 ✓" : "后台播放");
+        if (btnBlackout != null) btnBlackout.setText(on ? I18n.t(R.string.btn_blackout_on) : I18n.t(R.string.btn_blackout));
         try {
             ViewGroup decor = (ViewGroup) getWindow().getDecorView();
             if (on && blackoutView == null) {
@@ -1337,7 +1380,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT));
                 blackoutView = v;
-                toast("已进入后台播放 · 屏幕可变黑，声音继续；点屏幕唤醒");
+                toast(I18n.t(R.string.toast_blackout_on));
             } else if (!on && blackoutView != null) {
                 decor.removeView(blackoutView);
                 blackoutView = null;

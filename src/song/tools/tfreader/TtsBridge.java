@@ -126,7 +126,7 @@ public class TtsBridge {
                        but never hide the controls for this -- the page may be in
                        a language our probe never asked about. */
                     if (!languageUsable()) {
-                        toast("语音引擎未安装中/英文语音包，朗读可能无声");
+                        toast(I18n.t(R.string.tts_no_lang_pack));
                     }
                 }
             });
@@ -141,7 +141,7 @@ public class TtsBridge {
         } catch (Exception e) {
             enginePresent = false;
             notifyUnavailable("init-error");
-            toast("语音引擎初始化失败，朗读功能已隐藏：" + e.getMessage());
+            toast(I18n.t(R.string.tts_init_fail) + e.getMessage());
         }
     }
 
@@ -216,6 +216,17 @@ public class TtsBridge {
             return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                     .getInt(KEY_RATE, -1);
         } catch (Throwable e) { return -1; }
+    }
+
+    /** v1.5.0: UI language for the injected JS bar. Book text language is separate. */
+    @JavascriptInterface
+    public String getUiLanguage() {
+        String setting = "";
+        try {
+            setting = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getString("ui_lang", "");
+        } catch (Throwable ignored) {}
+        return I18n.langCode(act, setting);
     }
 
     /** Lets the injected bar mirror its state into the native status line. */
