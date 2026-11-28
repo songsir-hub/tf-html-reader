@@ -53,7 +53,7 @@ echo "platform = $PLAT"
 BUILD="$ROOT/build-legacy"
 OUT="$ROOT/out"
 rm -rf "$BUILD"
-mkdir -p "$BUILD/flat" "$BUILD/classes" "$BUILD/dex" "$OUT"
+mkdir -p "$BUILD/flat" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT"
 
 # --- Retarget the shared manifest for the legacy package ---------------------
 MANIFEST="$ROOT/AndroidManifest.xml"
@@ -82,11 +82,13 @@ echo "== [2/6] link APK skeleton (minSdk 19) =="
   --manifest "$MANIFEST" \
   -A assets \
   --auto-add-overlay \
+  --java "$BUILD/gen" \
   --min-sdk-version 19 --target-sdk-version 19 \
   "${FLATS[@]}"
 
 echo "== [3/6] javac =="
 find src -name '*.java' > "$BUILD/sources.txt"
+find "$BUILD/gen" -name '*.java' >> "$BUILD/sources.txt"
 mapfile -t SOURCES < "$BUILD/sources.txt"
 set +e
 javac -source 8 -target 8 -encoding UTF-8 -nowarn \
