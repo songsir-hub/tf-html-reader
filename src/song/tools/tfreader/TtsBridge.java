@@ -15,6 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -41,6 +42,13 @@ public class TtsBridge {
     /* True only when the device actually has a TTS engine we can use. Cheap API-19
        boxes often ship none at all, so the reading UI must not be shown there. */
     private volatile boolean enginePresent = false;
+    /* API-19 compatibility flag. speak(String,int,Bundle,String), getVoices(),
+       setVoice() and Voice were all added in API 21. On Android 4.4 a working
+       engine (e.g. 讯飞语音引擎 3.0) can still speak, but calling those methods
+       throws NoSuchMethodError. Guard them here instead of excluding the whole
+       device by SDK version, so an installed engine is actually usable. */
+    private static final boolean LEGACY =
+            android.os.Build.VERSION.SDK_INT < 21;
     private final List<String[]> waiting = new ArrayList<String[]>();
     private final Set<String> live = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
@@ -70,16 +78,11 @@ public class TtsBridge {
                     .getString(KEY_VOICE, "");
             if (saved != null && saved.length() > 0) voiceOverride = saved;
         } catch (Throwable ignored) {}
-        /* Android 4.4 and older are out of scope for reading aloud (user decision,
-           2026-11-14). The only engine that can legally ship on the card (eSpeak NG
-           1.51.1) installs there but cannot run, and those boxes have no system
-           engine either. Do not gate this on detectEngine(): a half-installed
-           engine would bring back 朗读 / 停止 buttons that do nothing. */
-        if (android.os.Build.VERSION.SDK_INT < 21) {
-            enginePresent = false;
-            notifyUnavailable("legacy-no-tts");
-            return;
-        }
+        /* 2026-11-30 (Song): Android 4.4 is NO LONGER excluded by SDK version.
+           A 讯飞语音引擎 3.0 install on a 4.4 handset was verified working in the
+           system TTS settings, so the old blanket ban could only hide a working
+           engine. A device with NO engine still takes the same hide-UI path via
+           detectEngine() below, so the "no dead read buttons" guarantee holds. */
         /* Detect an engine BEFORE constructing TextToSpeech: on a device with no
            engine, construction only produces an error and a useless toast. Asking
            the PackageManager is synchronous and works on API 19. */
@@ -161,6 +164,10 @@ public class TtsBridge {
     @JavascriptInterface
     public String getVoices() {
         JSONArray arr = new JSONArray();
+        /* getVoices()/Voice are API 21+. On API 19 the engine still speaks via
+           its language setting; an empty list keeps the JS bar on "Auto" rather
+           than offering voices the platform cannot enumerate or select. */
+        if (LEGACY) return arr.toString();
         try {
             if (ready && tts != null) {
                 Set<Voice> vs = tts.getVoices();
@@ -312,7 +319,7 @@ public class TtsBridge {
                     try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
                     catch (Throwable ignored) {}
                 }
-                if (override != null && ready) {
+                if (!LEGACY && override != null && ready) {
                     try {
                         Set<Voice> vs = tts.getVoices();
                         if (vs != null) {
@@ -343,8 +350,19 @@ public class TtsBridge {
                 appliedRate = r;
             }
             synchronized (live) { live.add(id); }
-            Bundle b = new Bundle();
-            int res = tts.speak(text, TextToSpeech.QUEUE_ADD, b, id);
+            int res;
+            if (LEGACY) {
+                /* speak(String,int,Bundle,String) is API 21+. API 19 must use the
+                   deprecated HashMap overload; KEY_PARAM_UTTERANCE_ID still carries
+                   our id into UtteranceProgressListener callbacks, so the JS state
+                   machine sees end/error exactly as it does on modern devices. */
+                HashMap<String, String> params = new HashMap<String, String>();
+                params.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id);
+                res = tts.speak(text, TextToSpeech.QUEUE_ADD, params);
+            } else {
+                Bundle b = new Bundle();
+                res = tts.speak(text, TextToSpeech.QUEUE_ADD, b, id);
+            }
             if (res != TextToSpeech.SUCCESS) complete(id, "error", "synthesis-failed");
         } catch (Exception e) {
             complete(id, "error", "synthesis-failed");

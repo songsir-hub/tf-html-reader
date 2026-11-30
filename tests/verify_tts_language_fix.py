@@ -29,10 +29,12 @@ ck('大括号平衡', s.count('{') == s.count('}'))
 # --- the four invariants of the fix ---
 ck('cfgKey 同时含语言与音色（旧版只有 V:xxx）',
    '"L:" + langKey + "|V:"' in s)
+# 2026-11-30: the voice block is now guarded by !LEGACY for API 19. Match the
+# inner condition so the guard does not break this older invariant.
 ck('setLanguage 在音色块之前且无条件执行',
    s.find('tts.setLanguage(loc)') >= 0 and
-   s.find('if (override != null && ready)') >= 0 and
-   s.find('tts.setLanguage(loc)') < s.find('if (override != null && ready)'))
+   s.find('override != null && ready') >= 0 and
+   s.find('tts.setLanguage(loc)') < s.find('override != null && ready'))
 ck('音色按语言匹配，跨语言不套用',
    'vl.getLanguage().equalsIgnoreCase(loc.getLanguage())' in s)
 ck('不再用 voiceSet 跳过语言设置', 'boolean voiceSet' not in s)
