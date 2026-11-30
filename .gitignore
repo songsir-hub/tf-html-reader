@@ -1,3 +1,15 @@
 build/
+build-legacy/
 out/
+out_ci/
+dist/
+.work_legacy_fix/
+__pycache__/
+*.pyc
 *.keystore
+*.bak
+*.bak-*
+*.tmp
+*.zip
+*.apk
+!res/**/*.png
