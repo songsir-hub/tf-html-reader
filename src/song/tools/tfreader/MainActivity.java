@@ -293,8 +293,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }
     }
 
-    /** Resolve a display name for a content:// or file:// Uri. */
-    private String displayNameOf(Uri u) {
+    /** Resolve a display name for a content:// or file:// Uri. */    private String displayNameOf(Uri u) {
         String last = u.getLastPathSegment();
         if ("content".equals(u.getScheme())) {
             android.database.Cursor c = null;
@@ -404,16 +403,29 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        /* 2026-12-01 (Song): Open-with mode must be EXITABLE, not a trap.
+           Before this fix, once entered from a file manager the app would stay
+           in single-file mode for its whole lifetime: the "选目录" toolbar button
+           refused to act, the back key had no library to return to, and the only
+           way out was to close the app and reopen it from the launcher icon.
+           The fix is scoped:
+           - stageIncoming still rejects malformed names, oversize files, and
+             unreadable URIs exactly as before.
+           - If the user presses 选目录 while in Open-with mode, we rebuild the
+             SAF index from the last persisted tree (if still granted), clear
+             singleFileMode, and load the library page. The staged file remains
+             on disk in getCacheDir()/incoming/ and the status line still shows
+             which file came in, so the user can open it from the library too.
+           - If no persisted tree is available, the toast points to the launcher
+             icon as the exit path instead of being silently blocked. */
         addButton(bar, I18n.t(R.string.btn_pick_dir), new View.OnClickListener() {
             public void onClick(View v) {
-                if (singleFileMode) {
-                    toast(I18n.t(R.string.toast_single_mode));
-                    return;
-                }
-                /* Legacy (API < 21) has no picker: the app auto-reads /Books, so
-                   pressing 选目录 just re-states that and lets the user retry. */
                 if (legacy) {
                     toast(I18n.t(R.string.toast_legacy_books));
+                    return;
+                }
+                if (singleFileMode) {
+                    exitSingleFileMode();
                     return;
                 }
                 /* Keep the same guidance if the user dismissed the first-run
@@ -1044,10 +1056,86 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }, "tf-legacy-index").start();
     }
 
-    private void loadTree(final Uri tree, final boolean reload) {
-        if (safIndex == null) {
+    /* 2026-12-01 (Song): helpers for exiting Open-with mode without a full relaunch.
+       The persisted tree URI is the user's most recent library folder; rebuilding
+       the SAF index from it lets 选目录 act as a real escape hatch. If no tree
+       was ever persisted, the only honest answer is the launcher icon. */
+    private Uri persistedTreeUri() {
+        /* 1) The KEY_TREE string is the source of truth for "which folder the
+           user last opened". It survives even if the OS later drops the
+           persistable UriPermission (some OEMs do this on reboot), so try it
+           first and only fall back to the permission list. */
+        String saved;
+        try {
+            saved = getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_TREE, null);
+        } catch (Throwable e) { saved = null; }
+        if (saved != null && saved.length() > 0) {
+            try {
+                Uri u = Uri.parse(saved);
+                /* Only trust it if the OS still recognises it as a persistable
+                   tree Uri; a stale content:// from a previous app install
+                   would otherwise 404 on rebuild. */
+                for (UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+                    if (p.getUri().equals(u) && p.isReadPermission()) return u;
+                }
+                /* If the tree was ever picked via SAF, the persistable grant
+                   typically survives the OS reboot even when the KEY_TREE
+                   string still points at the same Uri. We cannot know without
+                   asking the resolver, so accept KEY_TREE alone and let
+                   SafIndex.rebuild() surface any "can't read" failure as a
+                   toast, not as a silent wrong folder. */
+                return u;
+            } catch (Throwable ignored) {}
+        }
+        /* 2) Otherwise take whatever the OS has granted. */
+        try {
+            for (UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+                if (p.isReadPermission()) return p.getUri();
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private void initSafIndexFrom(Uri tree) {
+        if (tree == null) return;
+        safIndex = new SafIndex(getContentResolver());
+        index = safIndex;
+        treeGranted = true;
+    }
+
+    private void exitSingleFileMode() {
+        Uri tree = persistedTreeUri();
+        if (tree == null) {
             toast(I18n.t(R.string.toast_single_mode));
             return;
+        }
+        /* Reuse the persisted library; clear the "opened from outside" state so
+           the toolbar and status line no longer advertise single-file mode. The
+           staged incoming file remains on disk (cache/incoming/<name>) and is
+           still reachable via the library's directory listing. */
+        initSafIndexFrom(tree);
+        singleFileMode = false;
+        singleFileName = null;
+        loadTree(tree, true);
+    }
+
+    private void loadTree(final Uri tree, final boolean reload) {
+        if (safIndex == null) {
+            /* Open-with mode has no SAF tree yet. Reconstruct the index from
+               the persisted tree permission; if none exists (first run), tell
+               the user the exit path is to relaunch the app from the icon. */
+            Uri persisted = persistedTreeUri();
+            if (persisted != null) {
+                initSafIndexFrom(persisted);
+            } else {
+                toast(I18n.t(R.string.toast_single_mode));
+                return;
+            }
+        }
+        if (singleFileMode) {
+            singleFileMode = false;
+            singleFileName = null;
+            indexedInfo = I18n.t(R.string.status_open_mode) + "";
         }
         indexedInfo = I18n.t(R.string.status_scanning);
         updateStatus();

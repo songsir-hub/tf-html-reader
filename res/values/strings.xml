@@ -31,7 +31,7 @@
     <string name="btn_about">关于</string>
     <string name="btn_blackout">后台播放</string>
     <string name="btn_blackout_on">后台播放 ✓</string>
-    <string name="toast_single_mode">当前为「打开方式」单文件模式，退出后重开可回书库</string>
+    <string name="toast_single_mode">当前是「打开方式」单文件模式。点「选目录」进书库，或点「再开一本」重新从文件管理器打开</string>
     <string name="toast_legacy_books">老机版自动读取存储卡根目录的 Books 文件夹</string>
     <string name="toast_page_missing">页面没找到，已返回书库目录</string>
     <string name="toast_self_player">本页自带播放与调速控件，无需 App 朗读</string>

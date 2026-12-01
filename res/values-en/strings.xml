@@ -31,7 +31,7 @@
     <string name="btn_about">About</string>
     <string name="btn_blackout">Background playback</string>
     <string name="btn_blackout_on">Background playback ✓</string>
-    <string name="toast_single_mode">Single-file Open-with mode; exit and reopen to return to the library</string>
+    <string name="toast_single_mode">Single-file Open-with mode. Press "Choose folder" for the library, or "Open another" to pick again from your file manager</string>
     <string name="toast_legacy_books">Legacy build reads the Books folder at the storage root automatically</string>
     <string name="toast_page_missing">Page not found; returned to the library</string>
     <string name="toast_self_player">This page has its own playback and speed controls; App reading is not needed</string>

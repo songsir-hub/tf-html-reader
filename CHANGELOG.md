@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## 1.6.1 (2026-12-01)
+
+**中文**
+
+- 修复「从文件管理器用博雅阅读器打开」后**无法退出单文件模式**的问题：现在点工具栏「选目录」会回到书库，或重新让系统弹「打开方式」；状态栏提示同步更新，两条出路都写清楚。
+
+**English**
+
+- Fixed: opening a book via the system "Open with" dialog used to trap the app in single-file mode for the whole session. The toolbar "Choose folder" button now exits back to the library (or to the file manager) instead of being silently blocked; the toast wording was updated to list both escape hatches.
+
 ## 1.6.0 (2026-12-01)
 
 **中文**

@@ -31,7 +31,7 @@
     <string name="btn_about">關於</string>
     <string name="btn_blackout">後台播放</string>
     <string name="btn_blackout_on">後台播放 ✓</string>
-    <string name="toast_single_mode">目前為「開啟方式」單檔案模式，退出後重新開啟可回首頁</string>
+    <string name="toast_single_mode">目前為「開啟方式」單檔案模式。點「選目錄」進入書庫，或點「再開一本」重新開啟</string>
     <string name="toast_legacy_books">舊機版會自動讀取儲存根目錄的 Books 資料夾</string>
     <string name="toast_page_missing">找不到頁面，已返回書庫目錄</string>
     <string name="toast_self_player">本頁已有播放與速度控制，無需 App 朗讀</string>

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<!-- 声明为自带播放器：本阅读器（博雅阅读器）打开本页时会自动跳过内置 TTS 朗读条 -->
+<meta name="tf-reader" content="self-player" />
+<title>有声读物模板 / Audiobook Template</title>
+<style>
+  :root{
+    --bg:#f7f4ee; --card:#fffdf8; --ink:#2b3440; --muted:#7a8696;
+    --line:#e3dccb; --accent:#b4402f; --active:#fdf3d8;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  header{
+    position:sticky; top:0; z-index:5; background:var(--card);
+    border-bottom:1px solid var(--line); padding:12px 14px;
+  }
+  h1{font-size:19px; margin:0 0 8px;}
+  h1 .en{font-size:13px; color:var(--muted); font-weight:500; margin-left:6px;}
+  .bar{display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:14px;}
+  button{
+    font:inherit; border:1px solid var(--line); background:var(--card);
+    color:var(--ink); padding:7px 14px; border-radius:8px; cursor:pointer;
+  }
+  button:hover{border-color:var(--accent);}
+  select{font:inherit; padding:6px 8px; border-radius:8px; border:1px solid var(--line);}
+  main{max-width:760px; margin:0 auto; padding:14px 14px 84px;}
+  .row{
+    background:var(--card); border:1px solid var(--line); border-radius:10px;
+    padding:12px 14px; margin:10px 0; cursor:pointer;
+  }
+  .row:hover{border-color:var(--accent);}
+  .row.active{background:var(--active); border-color:var(--accent);}
+  .row .t{font-weight:600; margin-bottom:4px;}
+  .row .txt{font-size:15px;}
+  .row .tr{font-size:14px; color:var(--muted); margin-top:2px;}
+  .empty{color:var(--muted); text-align:center; padding:30px 10px;}
+  .note{color:var(--muted); font-size:13px; max-width:760px; margin:14px auto; padding:0 14px;}
+  /* 底部章节导航：上一章 / 目录 / 下一章 */
+  .chapnav{
+    position:fixed; left:0; right:0; bottom:0; z-index:6;
+    display:flex; background:var(--line);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  .chapnav button{
+    flex:1; border:none; border-radius:0; background:var(--card);
+    color:var(--ink); padding:14px 0; font-size:15px; font-weight:600;
+  }
+  .chapnav button + button{border-left:1px solid var(--line);}
+  .chapnav button:disabled{color:var(--muted); opacity:.45;}
+  .chapnav button:not(:disabled):active{background:var(--active);}
+</style>
+</head>
+<body>
+<header>
+  <h1>我的有声读物<span class="en">My Audiobook</span></h1>
+  <div class="bar">
+    <button id="playAll">▶ 从头播放 / Play from start</button>
+    <label>语速 / Speed
+      <select id="speedSelect">
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1.0×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2.0×</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<main id="list"></main>
+<p class="note">点击任意一条即可播放对应音频；点「从头播放」顺序连播。音频文件放在与本页同级的 <code>audio/</code> 文件夹里。</p>
+
+<!-- 底部章节导航：上一章 / 目录 / 下一章（听读时无需滚回顶部切换） -->
+<nav class="chapnav">
+  <button id="prevCh" type="button">◀ 上一章</button>
+  <button id="tocCh"  type="button">☰ 目录</button>
+  <button id="nextCh" type="button">下一章 ▶</button>
+</nav>
+
+<!-- 真实的 audio 元素：阅读器据此识别为「自带播放器」，不叠加自身 TTS -->
+<audio id="player"></audio>
+
+<script>
+/* =========================================================================
+   在这里编辑你的书目数据 / EDIT YOUR BOOK DATA BELOW
+   -------------------------------------------------------------------------
+   每项字段：
+     title       : 列表里显示的标题（章节名 / 句子编号）
+     audio       : 本地音频文件路径，相对于本 HTML，例如 "audio/01.mp3"
+     text        : 原文（可选，留空则不显示）
+     translation : 译文（可选，留空则不显示）
+   音频文件请放在与本 HTML 同级的 audio/ 文件夹里，命名与 audio 字段一致。
+   想做双语，就把 text 填英文、translation 填中文（或反过来）。
+   ========================================================================= */
+const BOOK = [
+  { title:"第 1 课 / Lesson 1", audio:"audio/01.mp3",
+    text:"Hello, this is lesson one.", translation:"你好，这是第一课。" },
+  { title:"第 2 课 / Lesson 2", audio:"audio/02.mp3",
+    text:"Practice makes perfect.", translation:"熟能生巧。" },
+  // 继续往下添加更多条目 / add more entries below ...
+];
+/* ====================== 以下一般无需改动 ====================== */
+
+const list = document.getElementById('list');
+const player = document.getElementById('player');
+const speed = document.getElementById('speedSelect');
+let current = -1;
+let playingAll = false;
+
+function esc(s){
+  return (s || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+}
+
+function render(){
+  if(!BOOK || !BOOK.length){
+    list.innerHTML = '<div class="empty">还没有内容。请在 &lt;script&gt; 顶部的 BOOK 数组里添加条目。</div>';
+    return;
+  }
+  BOOK.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML =
+      '<div class="t">' + esc(it.title) + '</div>' +
+      (it.text ? '<div class="txt">' + esc(it.text) + '</div>' : '') +
+      (it.translation ? '<div class="tr">' + esc(it.translation) + '</div>' : '');
+    row.addEventListener('click', () => playIndex(i));
+    list.appendChild(row);
+  });
+}
+
+function setActive(i){
+  Array.prototype.forEach.call(list.children, (r, idx) => r.classList.toggle('active', idx === i));
+}
+
+function playIndex(i){
+  if(i < 0 || i >= BOOK.length) return;
+  current = i;
+  setActive(i);
+  player.src = BOOK[i].audio;
+  player.playbackRate = parseFloat(speed.value);
+  player.play().catch(err => {
+    alert('音频无法播放，请检查文件是否存在：\n' + BOOK[i].audio);
+  });
+  updateChapNav();
+}
+
+/* 底部章节导航：上一章 / 目录 / 下一章 */
+const prevCh = document.getElementById('prevCh');
+const tocCh  = document.getElementById('tocCh');
+const nextCh = document.getElementById('nextCh');
+
+function updateChapNav(){
+  prevCh.disabled = current <= 0;
+  nextCh.disabled = current < 0 || current >= BOOK.length - 1;
+}
+function goPrev(){ if(current > 0) playIndex(current - 1); }
+function goNext(){ if(current >= 0 && current < BOOK.length - 1) playIndex(current + 1); }
+function goToc(){ window.scrollTo({ top:0, behavior:'smooth' }); }
+
+prevCh.addEventListener('click', goPrev);
+nextCh.addEventListener('click', goNext);
+tocCh.addEventListener('click',  goToc);
+
+player.addEventListener('ended', () => {
+  if(playingAll && current + 1 < BOOK.length){
+    playIndex(current + 1);
+  } else {
+    playingAll = false;
+    setActive(-1);
+  }
+});
+
+speed.addEventListener('change', () => {
+  player.playbackRate = parseFloat(speed.value);
+});
+
+document.getElementById('playAll').addEventListener('click', () => {
+  if(!BOOK.length) return;
+  playingAll = true;
+  playIndex(0);
+});
+
+render();
+updateChapNav();
+</script>
+</body>
+</html>

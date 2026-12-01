@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>松朗阅读器 / Songlang Reader</title>
+<!--
+  校订备注（不显示给读者，定稿时请自行取舍）：
+  1. 「中英文分开朗读」实际为「中英顺序连读」（按语种切分后顺序播，非独立双引擎）。
+     如想更严谨，可改为「中英顺序朗读」。当前中文保留原稿，英文译作
+     "reads Chinese and English separately / in sequence"。
+  2. 本文件为双语草稿。定稿后并入 assets/about.html 时，
+     让 MainActivity 弹窗 WebView 中的外链走 ACTION_VIEW。
+  3. 启动名与关于页标题已确认统一为「松朗阅读器 / Songlang Reader」。
+-->
+<style>
+  :root{
+    --bg:#f7f4ee; --card:#fffdf8; --ink:#2b3440; --muted:#7a8696;
+    --line:#e3dccb; --accent:#b4402f;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.7; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:760px; margin:0 auto; padding:28px 20px 56px;}
+  h1{font-size:26px; margin:0 0 2px; letter-spacing:.02em;}
+  h1 .en{display:block; font-size:15px; font-weight:500; color:var(--muted); margin-top:4px;}
+  .lead{color:var(--muted); font-size:14px; margin:0 0 22px;}
+  section{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:16px 18px; margin:14px 0;
+  }
+  h2{font-size:17px; margin:0 0 8px; color:var(--accent);}
+  h2 .en{font-size:13px; color:var(--muted); font-weight:500; margin-left:6px;}
+  .cn{margin:0 0 6px;}
+  .en{margin:0; color:var(--muted); font-size:14px;}
+  ul{margin:6px 0 4px; padding-left:20px;}
+  li{margin:4px 0;}
+  li .en{display:block; font-size:13px;}
+  .meta{font-size:14px;}
+  .meta a{color:var(--accent); text-decoration:none;}
+  hr{border:none; border-top:1px solid var(--line); margin:22px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>松朗阅读器<span class="en">Songlang Reader</span></h1>
+  <p class="lead">本地离线阅读器 · Local offline reader</p>
+
+  <section>
+    <h2>本阅读器特点<span class="en">Features</span></h2>
+    <ul>
+      <li>
+        <span class="cn">在安卓手机、平板上打开 HTML 及 EPUB 格式电子书、Word 文档、文本文件的本地阅读器。不联网、不下载、不收集、不上传任何数据。</span>
+        <span class="en">A local reader for Android phones and tablets that opens HTML &amp; EPUB e-books, Word documents, and text files. No network access, no downloads, no data collection, no uploads — fully offline.</span>
+      </li>
+      <li>
+        <span class="cn">能自动索引指定文件夹下的可阅读文件，列清单供选；可调整字号及背景色。</span>
+        <span class="en">Automatically indexes readable files under a chosen folder and lists them for selection; font size and background color are adjustable.</span>
+      </li>
+      <li>
+        <span class="cn">可调用系统 TTS 朗读且能做到中英文分开朗读；语速五档；音色可选（跟随系统）。</span>
+        <span class="en">Uses the system TTS engine to read aloud, with separate / sequential Chinese–English reading; five speech-rate steps; voice selection follows the system.</span>
+      </li>
+      <li>
+        <span class="cn">可点正文任意一处，从那句读起且朗读时自动高亮当前段落。</span>
+        <span class="en">Tap anywhere in the body text to start reading from that sentence; the current paragraph is automatically highlighted while reading.</span>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>使用小技巧<span class="en">Tips</span></h2>
+    <ul>
+      <li>
+        <span class="cn">附带可参考的新概念英语点读 HTML 模板，可自制有声读物，能优先调用本地音频文件播放。</span>
+        <span class="en">Includes a reference New Concept English point-reading HTML template so you can make your own audio books; it plays local audio files with priority.</span>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>说明<span class="en">Notes</span></h2>
+    <ul>
+      <li>
+        <span class="cn">TTS 朗读声音用的是设备自带的语音引擎，音质取决于厂商预装版本，与程序本身无关；在装了更好引擎的设备上播放效果更好。</span>
+        <span class="en">TTS reading uses the device's built-in speech engine; audio quality depends on the manufacturer's preinstalled version and is unrelated to the app. Devices with a better engine sound better.</span>
+      </li>
+      <li>
+        <span class="cn">格式：现仅支持 html / htm、Word、EPUB、TXT 格式。</span>
+        <span class="en">Supported formats: currently html / htm, Word, EPUB, and TXT only.</span>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>使用授权<span class="en">License</span></h2>
+    <p class="cn">作为曾经的学生家长在业余时间顺手搞出的实用阅读工具，本软件版权所有，个人可免费使用但拒绝私自修改及商用（有相关需求可联系作者）。</p>
+    <p class="en">Made in spare time by a former parent of students as a practical reading tool. All rights reserved. Free for personal use; modification and commercial use without permission are not allowed (contact the author for such needs).</p>
+  </section>
+
+  <hr/>
+
+  <section class="meta">
+    <h2>作者信息<span class="en">About the author</span></h2>
+    <p class="cn">作者笔名：松朗</p>
+    <p class="en">Author pen name: Songlang</p>
+    <p class="cn">网站：博雅小筑（<a href="https://songsir-hub.github.io/">https://songsir-hub.github.io/</a>）</p>
+    <p class="en">Website: 博雅小筑 (https://songsir-hub.github.io/)</p>
+    <p class="cn">邮箱：<a href="mailto:songview@foxmail.com">songview@foxmail.com</a></p>
+    <p class="en">Email: songview@foxmail.com</p>
+  </section>
+
+</div>
+</body>
+</html>
