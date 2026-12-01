@@ -439,6 +439,15 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 stopReading();
             }
         });
+        /* 2026-12-01 (Song): P1/P2 entry. Bookmarks, highlights and plain-text
+           export all live in the injected panel, so the native side only needs
+           one call. It is intentionally NOT gated on TTS availability -- notes
+           must work even on a device with no speech engine. */
+        addButton(bar, I18n.t(R.string.btn_note), new View.OnClickListener() {
+            public void onClick(View v) {
+                safeJs("window.__tfNotesPanel&&window.__tfNotesPanel()");
+            }
+        });
         addButton(bar, "A+", new View.OnClickListener() {
             public void onClick(View v) { changeZoom(15); }
         });

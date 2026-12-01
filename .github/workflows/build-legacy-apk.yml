@@ -57,6 +57,12 @@ jobs:
       - name: API-19 legacy TTS fallback verification
         run: node tests/verify_legacy_tts.js
 
+      - name: Reading state verification (resume / bookmarks / highlights)
+        run: node tests/verify_reading_state.js
+
+      - name: Bilingual tap + document-order reading (behavioural)
+        run: node tests/verify_bilingual_tap.js
+
       - name: Build legacy unsigned -> signed APK
         run: bash build-legacy-apk.sh
 

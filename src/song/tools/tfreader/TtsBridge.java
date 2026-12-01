@@ -14,6 +14,8 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -234,6 +236,73 @@ public class TtsBridge {
                     .getString("ui_lang", "");
         } catch (Throwable ignored) {}
         return I18n.langCode(act, setting);
+    }
+
+    /* ===== 2026-12-01: reading state store (P0 resume / P1 bookmarks / P2 highlights) =====
+       A single string-keyed store inside the existing tf_reader preferences.
+       The JS layer owns the JSON format; native code only persists opaque text.
+       This keeps API 19 compatible (no androidx / no new Android APIs). */
+    @JavascriptInterface
+    public String getStore(String key) {
+        try {
+            if (key == null || key.length() == 0) return "";
+            String v = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getString("store_" + key, "");
+            return v == null ? "" : v;
+        } catch (Throwable e) { return ""; }
+    }
+
+    @JavascriptInterface
+    public void setStore(String key, String value) {
+        try {
+            if (key == null || key.length() == 0) return;
+            /* apply(), not commit(): this is written on every spoken sentence, and
+               a synchronous disk flush there is a visible stutter on old phones.
+               Losing the last position on a hard kill is harmless. */
+            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit().putString("store_" + key, value == null ? "" : value).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Export highlighted passages as a UTF-8 .txt file in the app's external
+        files directory (no storage permission required on any API level).
+        Returns the absolute path so the page can show it to the user. */
+    @JavascriptInterface
+    public String exportText(String name, String text) {
+        try {
+            /* getExternalFilesDir() is null when no external storage is mounted
+               (some 4.4 phones boot without one); fall back to internal storage
+               instead of failing the export outright. */
+            File base = act.getExternalFilesDir(null);
+            if (base == null) base = act.getFilesDir();
+            File dir = new File(base, "notes");
+            if (!dir.exists()) dir.mkdirs();
+            /* Build the file name by hand instead of with a regex. A hyphen inside
+               a Java character class needs a double backslash, and backslash-u
+               sequences are translated by the COMPILER before parsing, even in
+               comments -- a trap worth avoiding entirely. Plain char tests have
+               no such hazard and stay readable. */
+            String src = (name == null || name.length() == 0) ? "highlights" : name;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < src.length() && sb.length() < 80; i++) {
+                char c = src.charAt(i);
+                boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                        || (c >= '0' && c <= '9') || c == '_' || c == '-'
+                        || (c >= 0x4e00 && c <= 0x9fff);
+                sb.append(ok ? c : '_');
+            }
+            if (sb.length() == 0) sb.append("highlights");
+            String safe = sb.toString();
+            File out = new File(dir, safe + ".txt");
+            FileOutputStream fos = new FileOutputStream(out, false);
+            try { fos.write((text == null ? "" : text).getBytes("UTF-8")); }
+            finally { fos.close(); }
+            final String msg = out.getAbsolutePath();
+            act.runOnUiThread(new Runnable() {
+                public void run() { Toast.makeText(act, msg, Toast.LENGTH_LONG).show(); }
+            });
+            return msg;
+        } catch (Throwable e) { return ""; }
     }
 
     /** Lets the injected bar mirror its state into the native status line. */

@@ -26,6 +26,7 @@
     <string name="btn_catalog">目录</string>
     <string name="btn_read">朗读</string>
     <string name="btn_stop">停止</string>
+    <string name="btn_note">笔记</string>
     <string name="btn_background">背景</string>
     <string name="btn_about">关于</string>
     <string name="btn_blackout">后台播放</string>

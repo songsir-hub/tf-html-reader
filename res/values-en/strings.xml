@@ -26,6 +26,7 @@
     <string name="btn_catalog">Contents</string>
     <string name="btn_read">Read aloud</string>
     <string name="btn_stop">Stop</string>
+    <string name="btn_note">Notes</string>
     <string name="btn_background">Background</string>
     <string name="btn_about">About</string>
     <string name="btn_blackout">Background playback</string>

@@ -127,8 +127,13 @@ console.log('PASS  paused audio releases the screen lock');
 /* ---------- 4. version ---------- */
 const VC = (manifest.match(/android:versionCode="([0-9]+)"/) || [])[1];
 const VN = (manifest.match(/android:versionName="([^"]+)"/) || [])[1];
-assert.ok(VC && Number(VC) >= 29 && VN === '1.5.0',
-  `version not bumped to 1.5.0 (got ${VN} / vc ${VC})`);
+/* The three-language, follow-along feature set landed in 1.5.0; later releases
+   are allowed, older ones are not. Pin the FLOOR, never one exact string --
+   otherwise every future bump breaks an unrelated guard. */
+const _vm = (VN || '').split('.').map(Number);
+const _atLeast150 = _vm[0] > 1 || (_vm[0] === 1 && _vm[1] >= 5);
+assert.ok(VC && Number(VC) >= 29 && _atLeast150,
+  `version must be at least 1.5.0 (got ${VN} / vc ${VC})`);
 console.log(`PASS  manifest is ${VN} / versionCode ${VC}`);
 
 console.log('\nALL PASS');

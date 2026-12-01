@@ -186,6 +186,25 @@ var UI_DICT = {
     blackoutOn: "后台播放 ✓",
     blackoutTitle: "默认朗读时屏幕常亮；开启后进入后台播放，可黑屏继续听，点屏幕唤醒",
     sessions: "种语言",
+    seqPlay: "顺序朗读",
+    btnNote: "笔记",
+    addBm: "加书签",
+    addHl: "划重点",
+    exportHl: "导出重点",
+    saved: "已保存",
+    noSel: "请先长按选中文字",
+    bmList: "书签",
+    hlList: "重点",
+    empty: "（空）",
+    jump: "跳转",
+    del: "删除",
+    close: "关闭",
+    resumed: "已恢复上次阅读位置",
+    exportFail: "导出失败，请检查存储空间",
+    exportTitle: "博雅阅读器 · 重点摘录",
+    bookLabel: "书目：",
+    timeLabel: "导出时间：",
+    hlEmpty: "还没有划重点",
     langZh: "中文",
     langEn: "English"
   },
@@ -207,6 +226,25 @@ var UI_DICT = {
     blackoutOn: "Background playback ✓",
     blackoutTitle: "Screen stays on while reading by default; when on, audio continues with the screen off. Tap the screen to wake.",
     sessions: " languages",
+    seqPlay: "Read in order",
+    btnNote: "Notes",
+    addBm: "Bookmark",
+    addHl: "Highlight",
+    exportHl: "Export highlights",
+    saved: "Saved",
+    noSel: "Long-press to select text first",
+    bmList: "Bookmarks",
+    hlList: "Highlights",
+    empty: "(empty)",
+    jump: "Go",
+    del: "Delete",
+    close: "Close",
+    resumed: "Resumed last reading position",
+    exportFail: "Export failed - check storage space",
+    exportTitle: "Boya Reader - highlights",
+    bookLabel: "Book: ",
+    timeLabel: "Exported: ",
+    hlEmpty: "No highlights yet",
     langZh: "Chinese",
     langEn: "English"
   },
@@ -228,6 +266,25 @@ var UI_DICT = {
     blackoutOn: "後台播放 ✓",
     blackoutTitle: "預設朗讀時螢幕常亮；開啟後進入後台播放，可關閉螢幕繼續聽，點螢幕喚醒。",
     sessions: "種語言",
+    seqPlay: "順序朗讀",
+    btnNote: "筆記",
+    addBm: "加書籤",
+    addHl: "劃重點",
+    exportHl: "匯出重點",
+    saved: "已儲存",
+    noSel: "請先長按選取文字",
+    bmList: "書籤",
+    hlList: "重點",
+    empty: "（空）",
+    jump: "跳轉",
+    del: "刪除",
+    close: "關閉",
+    resumed: "已恢復上次閱讀位置",
+    exportFail: "匯出失敗，請檢查儲存空間",
+    exportTitle: "博雅閱讀器 · 重點摘錄",
+    bookLabel: "書目：",
+    timeLabel: "匯出時間：",
+    hlEmpty: "還沒有劃重點",
     langZh: "中文",
     langEn: "English"
   },
@@ -238,7 +295,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×'];
   var LABEL = {
     zh: { play: UI_TXT.playZh, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done },
-    en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' }
+    en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' },
+    seq: { play: UI_TXT.seqPlay, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done }
   };
 
   /* Per-language play-button label. The reading bar groups every non-Chinese
@@ -365,7 +423,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
 
   function collect(root) {
-    var zh = [], en = [];
+    var zh = [], en = [], ordered = [];
     var SEL = 'p, h1, h2, h3, h4, h5, li, blockquote';
     var SKIP = 'pre, code, figure, script, style, nav, footer, header, .tts-bar, .tts-voice-row, #__tf_tts_bar';
     var nodes = root.querySelectorAll(SEL);
@@ -396,14 +454,25 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       el.setAttribute('data-tf-collected', '1');
       el._tfIsCollected = true;
       var chunks = splitText(t);
-      var loc = detectLocale(t);
-      var target = (loc === 'zh-CN') ? zh : en;
+      /* Offsets must be measured IN t, not accumulated from chunk lengths:
+         splitText() trims every chunk and hardSplit() drops the spaces it cuts
+         on, so a running total drifts further from the real position with each
+         sentence -- which is exactly what makes a tap land on the wrong sentence
+         halfway down a long paragraph. indexOf() from a moving cursor is exact. */
       var _pos = 0;
       for (var j = 0; j < chunks.length; j++) {
         var _ct = chunks[j];
-        var _cstart = _pos, _cend = _pos + _ct.length;
+        var _hit = t.indexOf(_ct, _pos);
+        var _cstart = (_hit >= 0) ? _hit : _pos, _cend = _cstart + _ct.length;
         _pos = _cend;
-        target.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend, lang: loc });
+        /* 2026-12-01 (Song): locale is decided PER SENTENCE, not per paragraph.
+           A bilingual paragraph mixes Chinese and English lines; the old
+           paragraph-level call tagged every sentence as zh-CN, so tapping an
+           English line still started the Chinese session. */
+        var _loc = detectLocale(_ct);
+        var _target = (_loc === 'zh-CN') ? zh : en;
+        _target.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend, lang: _loc });
+        ordered.push({ text: _ct, el: el, _el: el, _start: _cstart, _end: _cend, lang: _loc });
       }
     }
     if (!zh.length && !en.length) {
@@ -413,10 +482,84 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       for (var m = 0; m < parts.length; m++) {
         var loc2 = detectLocale(parts[m]);
         var t2 = (loc2 === 'zh-CN') ? zh : en;
-        t2.push({ text: parts[m], el: null, lang: loc2 });
+        var _c = { text: parts[m], el: null, lang: loc2 };
+        t2.push(_c); ordered.push(_c);
       }
     }
-    return { zh: dedupeChunks(zh), en: dedupeChunks(en) };
+    return { zh: dedupeChunks(zh), en: dedupeChunks(en), ordered: ordered };
+  }
+
+  /* ===================== 2b. reading state store =====================
+     2026-12-01 (Song): P0 resume / P1 bookmarks / P2 highlights.
+     All state is JSON in the native store, scoped by a stable book key derived
+     from the served URL (EPUB chapter paths share their first segment). */
+  var BOOK_KEY = 'doc';
+  try {
+    var pn = (location.pathname || '/').replace(/^\/+/, '');
+    var seg = pn.split('/')[0];
+    BOOK_KEY = decodeURIComponent(seg || 'doc').slice(0, 120) || 'doc';
+  } catch (e) {}
+
+  function storeKey(kind) { return 'rd_' + kind + '_' + BOOK_KEY; }
+  function loadJSON(kind, fallback) {
+    try {
+      var raw = window.AndroidTts.getStore(storeKey(kind));
+      if (!raw) return fallback;
+      var v = JSON.parse(raw);
+      return v == null ? fallback : v;
+    } catch (e) { return fallback; }
+  }
+  function saveJSON(kind, obj) {
+    try { window.AndroidTts.setStore(storeKey(kind), JSON.stringify(obj)); }
+    catch (e) {}
+  }
+
+  /* Active chunk captured by the last tap / playback step. Used as the anchor
+     for bookmarks and highlights. */
+  function activeChunk() {
+    var keys = ['seq', 'zh', 'en'], i;
+    for (i = 0; i < keys.length; i++) {
+      var s = S[keys[i]];
+      if (s.playing && s.chunks && s.chunks[s.idx]) return s.chunks[s.idx];
+    }
+    return null;
+  }
+  function currentAnchor() {
+    var ch = activeChunk();
+    if (!ch) {
+      /* No playback yet: pick the first chunk near the middle of the viewport
+         so a bookmark always points somewhere meaningful. */
+      var arr = (S.seq.chunks && S.seq.chunks.length) ? S.seq.chunks
+              : ((S.zh.chunks || []).concat(S.en.chunks || []));
+      var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+      for (var i = 0; i < arr.length; i++) {
+        var el = arr[i].el;
+        if (!el || !el.getBoundingClientRect) continue;
+        try { var r = el.getBoundingClientRect();
+          if (r.top > vh * 0.1 && r.top < vh * 0.7) { ch = arr[i]; break; }
+        } catch (e) {}
+      }
+      if (!ch && arr.length) ch = arr[0];
+    }
+    if (!ch) return null;
+    return {
+      text: ch.text || '',
+      lang: ch.lang || 'zh-CN',
+      key: (ch.text || '').replace(/\s+/g, '').slice(0, 40),
+      el: ch.el || null
+    };
+  }
+  function scrollToAnchor(anchor) {
+    if (!anchor || !anchor.key) return false;
+    var arr = S.seq.chunks || [], i, cand = null;
+    for (i = 0; i < arr.length; i++) {
+      var k = (arr[i].text || '').replace(/\s+/g, '').slice(0, 40);
+      if (k === anchor.key) { cand = arr[i]; break; }
+    }
+    if (!cand || !cand.el || !cand.el.scrollIntoView) return false;
+    try { cand.el.scrollIntoView({ block: 'start' }); }
+    catch (e) { cand.el.scrollIntoView(); }
+    return true;
   }
 
   /* ===================== 3. reader state machine ===================== */
@@ -429,10 +572,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
              gen: 0, timer: null, lastEl: null, view: null,
-             queue: [], nextIdx: 0, _isSeq: false, _seqPos: 0,
+             queue: [], nextIdx: 0,
              lastEls: null, lastMarkIdx: -1 };
   }
-  var S = { zh: newSession('zh'), en: newSession('en') };
+  var S = { zh: newSession('zh'), en: newSession('en'), seq: newSession('seq') };
   var rateIdx = 1, voiceName = '', barReady = false;
 
   /* Restore the reading setup (voice + speed) saved by the native bridge. TTS
@@ -458,12 +601,34 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     catch (e) {}
   }
 
+  /* P0: persist the current document-order position. Called on each advance so
+     a killed app still resumes near where it stopped. */
+  function savePos(s) {
+    try {
+      var idx = (s === S.seq) ? s.idx : findSeqIdx(s.chunks ? s.chunks[s.idx] : null);
+      saveJSON('pos', { i: idx, t: Date.now() });
+    } catch (e) {}
+  }
+  function restorePos() {
+    try {
+      var p = loadJSON('pos', null);
+      if (!p || typeof p.i !== 'number') return;
+      var arr = S.seq.chunks || [];
+      if (p.i <= 0 || p.i >= arr.length) return;
+      var ch = arr[p.i];
+      if (ch && ch.el && ch.el.scrollIntoView) {
+        try { ch.el.scrollIntoView({ block: 'start' }); }
+        catch (e) { ch.el.scrollIntoView(); }
+        S.seq.idx = p.i; S.seq.nextIdx = p.i;
+      }
+    } catch (e) {}
+  }
   function clearStuck(s) {
     if (s.timer) { clearTimeout(s.timer); s.timer = null; }
   }
   function resetQueue(s) { s.queue = []; s.nextIdx = s.idx; }
   function killEngine() {
-    var keys = ['zh', 'en'];
+    var keys = ['zh', 'en', 'seq'];
     for (var i = 0; i < keys.length; i++) {
       var s = S[keys[i]];
       s.playing = false; s.gen++; clearStuck(s); s.queue = [];
@@ -473,9 +638,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
   function stopAll() {
     killEngine();
-    S.zh.idx = 0; S.en.idx = 0;
-    S.zh.nextIdx = 0; S.en.nextIdx = 0;
-    clearMark(S.zh); clearMark(S.en);
+    S.zh.idx = 0; S.en.idx = 0; S.seq.idx = 0;
+    S.zh.nextIdx = 0; S.en.nextIdx = 0; S.seq.nextIdx = 0;
+    clearMark(S.zh); clearMark(S.en); clearMark(S.seq);
     render(); notifyState();
     applyScreenLock();
     hideBar();
@@ -620,7 +785,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   /* Only the head advances. killEngine() empties the queue, so a late callback
      from a cancelled utterance can never match and resurrect playback. */
   function route(id) {
-    var keys = ['zh', 'en'];
+    var keys = ['zh', 'en', 'seq'];
     for (var i = 0; i < keys.length; i++) {
       var s = S[keys[i]];
       if (!s.playing || !s.queue.length || s.queue[0].id !== id) continue;
@@ -628,13 +793,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       s.idx = s.queue.length ? s.queue[0].idx : head.idx + 1;
       fillWindow(s);
       markNow(s);
+      savePos(s);
       render(); notifyState();
-      if (!s.queue.length) {
-        /* Current language's window drained: advance the zh->en sequence if in
-           sequence mode, otherwise finish. */
-        if (s._isSeq && advanceSequence()) return;
-        finishDefault();
-      }
+      if (!s.queue.length) finishDefault();
       return;
     }
   }
@@ -652,7 +813,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     replayCurrent();
   }
   function replayCurrent() {
-    var keys = ['zh', 'en'], active = null, i;
+    var keys = ['zh', 'en', 'seq'], active = null, i;
     for (i = 0; i < keys.length; i++) if (S[keys[i]].playing) active = S[keys[i]];
     if (!active) { render(); return; }
     killEngine();
@@ -664,7 +825,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   var lastStateText = null;
   function notifyState() {
     if (!window.AndroidTts || !window.AndroidTts.onState) return;
-    var s = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
+    var s = S.zh.playing ? S.zh : (S.en.playing ? S.en : (S.seq.playing ? S.seq : null));
     /* Progress already lives in the injected bar. Keeping the native status
        line constant means the JS->Java bridge + TextView relayout happens once
        per session instead of once per sentence. */
@@ -721,29 +882,33 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     return -1;
   }
   function chunkForClick(hit, normOffset) {
-    /* Global chunk index to start from, or null. Picks the chunk of `hit` whose
-       normalized span contains the tap; if the tap lands in whitespace, falls
-       back to the first chunk of `hit`. */
-    var langs = ['zh', 'en'], k, lang, best = -1, fallback = -1;
+    /* 2026-12-01 (Song): pick the sentence whose span CONTAINS the tap, across
+       both language buckets, and fall back to the NEAREST sentence of this
+       element when the tap lands in whitespace. The old version returned the
+       first Chinese chunk of the element whenever the offset missed every span,
+       so tapping an English line could still start the Chinese session. */
+    var langs = ['zh', 'en'], k, lang, best = null, bestDist = -1;
     for (k = 0; k < langs.length; k++) {
       lang = langs[k];
       var arr = S[lang].chunks, i;
       for (i = 0; i < arr.length; i++) {
         var ch = arr[i];
         if (ch.el !== hit) continue;
-        if (fallback < 0) fallback = i;
-        if (normOffset >= ch._start && normOffset < ch._end) { best = i; break; }
-      }
-      if (best >= 0) return { lang: lang, idx: best };
-    }
-    if (fallback >= 0) {
-      for (k = 0; k < langs.length; k++) {
-        lang = langs[k];
-        if (S[lang].chunks[fallback] && S[lang].chunks[fallback].el === hit)
-          return { lang: lang, idx: fallback };
+        if (normOffset >= ch._start && normOffset < ch._end) return { lang: lang, idx: i };
+        var d = normOffset < ch._start ? ch._start - normOffset : normOffset - ch._end;
+        if (bestDist < 0 || d < bestDist) { bestDist = d; best = { lang: lang, idx: i }; }
       }
     }
-    return null;
+    return best;
+  }
+  function findSeqIdx(ch) {
+    if (!ch) return 0;
+    var arr = S.seq.chunks, i;
+    for (i = 0; i < arr.length; i++) {
+      if (arr[i] === ch) return i;
+      if (arr[i].el === ch.el && arr[i].text === ch.text) return i;
+    }
+    return 0;
   }
   function onCaretClick(e) {
     var t = e.target;
@@ -784,6 +949,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     var s = S[found.lang];
     if (!s.chunks.length || found.idx < 0 || found.idx >= s.chunks.length) return;
     s.idx = found.idx;
+    /* Keep the document-order session in step with the tapped sentence, so the
+       top toolbar button continues from where the user just tapped. */
+    S.seq.idx = findSeqIdx(s.chunks[found.idx]);
     begin(found.lang, false);
   }
 
@@ -985,7 +1153,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     html += '</select><label for="__tf_voice">' + UI_TXT.labelVoice + '</label><select id="__tf_voice">' +
             '<option value="">' + UI_TXT.optAuto + '</option></select>' +
             '<button type="button" id="__tf_screenoff" class="__tf_scoff" ' +
-            'title="' + UI_TXT.blackoutTitle + '">' + UI_TXT.blackout + '</button></div>';
+            'title="' + UI_TXT.blackoutTitle + '">' + UI_TXT.blackout + '</button>' +
+            '<button type="button" id="__tf_notes_btn" class="__tf_scoff">' + UI_TXT.btnNote + '</button></div>';
 
     var keys = ['zh', 'en'];
     for (var k = 0; k < keys.length; k++) {
@@ -995,6 +1164,13 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
         '<button type="button" class="__tf_play">' + sessLabel(lang) + '</button>' +
         '<span class="__tf_prog"><i></i></span>' +
         '<button type="button" class="__tf_stop">' + LABEL[lang].stop + '</button>' +
+        '<span class="__tf_now"></span></div>';
+    }
+    if (S.seq.chunks.length) {
+      html += '<div class="__tf_sess" data-lang="seq">' +
+        '<button type="button" class="__tf_play">' + UI_TXT.seqPlay + '</button>' +
+        '<span class="__tf_prog"><i></i></span>' +
+        '<button type="button" class="__tf_stop">' + LABEL.seq.stop + '</button>' +
         '<span class="__tf_now"></span></div>';
     }
     bar.innerHTML = html;
@@ -1013,6 +1189,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     voiceSel.addEventListener('change', function () { setVoice(voiceSel.value); });
     var screenBtn = bar.querySelector('#__tf_screenoff');
     if (screenBtn) screenBtn.addEventListener('click', screenOffClick);
+    var notesBtn = bar.querySelector('#__tf_notes_btn');
+    if (notesBtn) notesBtn.addEventListener('click', showNotes);
     /* The native TTS engine initializes asynchronously, so voices are usually not
        ready when this bar is first built. Fill now (possibly empty), refresh when
        the engine reports ready, and poll briefly in case init is still pending. */
@@ -1029,7 +1207,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     for (var n = 0; n < sessEls.length; n++) {
       (function (host) {
         var lang = host.getAttribute('data-lang');
-        host.querySelector('.__tf_play').addEventListener('click', function () { onPlayClick(lang); });
+        host.querySelector('.__tf_play').addEventListener('click', function () {
+          if (lang === 'seq') { window.__tfReadAll(); return; }
+          onPlayClick(lang);
+        });
         host.querySelector('.__tf_stop').addEventListener('click', function () { stopAll(); });
       })(sessEls[n]);
     }
@@ -1081,7 +1262,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
        whether to actually keep the screen on. The old code merely cleared
        FLAG_KEEP_SCREEN_ON here, which never made the screen go black -- Song's
        "按了息屏开关不息屏". */
-    var playing = S.zh.playing || S.en.playing;
+    var playing = S.zh.playing || S.en.playing || S.seq.playing;
     try {
       if (window.AndroidTts && window.AndroidTts.setScreenLock)
         window.AndroidTts.setScreenLock(playing);
@@ -1142,6 +1323,190 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     }
   }
 
+  /* ===================== 4b. notes panel (P1/P2) ===================== */
+  var NOTE_CSS =
+    '#__tf_notes{position:fixed;left:0;right:0;bottom:0;z-index:2147483647;' +
+    'max-height:62vh;overflow:auto;background:var(--tf-bar-bg,#f7f4ee);' +
+    'border-top:1px solid var(--tf-line,#d9d0bd);font:13px/1.5 system-ui,sans-serif;' +
+    'color:var(--tf-bar-fg,#2b3440);padding:10px 12px}' +
+    '#__tf_notes h4{margin:0 0 6px;font-size:14px}' +
+    '#__tf_notes .__tf_row{border-bottom:1px solid var(--tf-line,#e5ddcb);padding:5px 0;' +
+    'display:flex;gap:6px;align-items:flex-start}' +
+    '#__tf_notes .__tf_txt{flex:1;word-break:break-word}' +
+    '#__tf_notes .__tf_act{cursor:pointer;padding:2px 7px;border:1px solid var(--tf-line,#c9bfa8);' +
+    'border-radius:4px;background:var(--tf-btn,#fff)}' +
+    '#__tf_notes .__tf_tools{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}' +
+    '.__tf_note{background:#d9f0d3!important;box-shadow:inset 0 -2px 0 #3b6d11;' +
+    'border-radius:2px;padding:0 1px}';
+
+  /* This WebView has no WebChromeClient, so window.alert() is silently dropped.
+     Everything the user must see goes through this in-page toast instead. */
+  var TOAST_CSS =
+    '#__tf_toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);' +
+    'z-index:2147483647;max-width:86vw;background:rgba(30,34,40,.92);color:#fff;' +
+    'font:13px/1.5 system-ui,sans-serif;padding:8px 14px;border-radius:6px;' +
+    'word-break:break-all;text-align:center}';
+  function pageToast(msg) {
+    try {
+      ensureNoteStyle();
+      var old = document.getElementById('__tf_toast');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var t = document.createElement('div');
+      t.id = '__tf_toast';
+      t.textContent = msg;
+      document.body.appendChild(t);
+      setTimeout(function () {
+        if (t.parentNode) t.parentNode.removeChild(t);
+      }, 2600);
+    } catch (e) {}
+  }
+  function ensureNoteStyle() {
+    if (document.getElementById('__tf_notes_style')) return;
+    var head = document.head || document.documentElement;
+    var st = document.createElement('style');
+    st.id = '__tf_notes_style';
+    st.textContent = inlineCssVars(NOTE_CSS + TOAST_CSS);
+    head.appendChild(st);
+  }
+  function el(tag, cls, txt) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (txt != null) n.textContent = txt;
+    return n;
+  }
+  function closeNotes() {
+    var p = document.getElementById('__tf_notes');
+    if (p && p.parentNode) p.parentNode.removeChild(p);
+  }
+  function showNotes() {
+    closeNotes();
+    ensureNoteStyle();
+    var panel = el('div', '', '');
+    panel.id = '__tf_notes';
+    var tools = el('div', '__tf_tools');
+    var bAddBm = el('button', '__tf_act', UI_TXT.addBm);
+    var bAddHl = el('button', '__tf_act', UI_TXT.addHl);
+    var bExp = el('button', '__tf_act', UI_TXT.exportHl);
+    var bClose = el('button', '__tf_act', UI_TXT.close);
+    tools.appendChild(bAddBm); tools.appendChild(bAddHl);
+    tools.appendChild(bExp); tools.appendChild(bClose);
+    panel.appendChild(tools);
+
+    function renderLists() {
+      var olds = panel.querySelectorAll('.__tf_lists');
+      for (var q = 0; q < olds.length; q++) olds[q].parentNode.removeChild(olds[q]);
+      var lists = el('div', '__tf_lists');
+      var bms = loadJSON('bm', []), hls = loadJSON('hl', []);
+      lists.appendChild(el('h4', '', UI_TXT.bmList + ' (' + bms.length + ')'));
+      if (!bms.length) lists.appendChild(el('div', '', UI_TXT.empty));
+      for (var i = 0; i < bms.length; i++) {
+        (function (item, idx) {
+          var row = el('div', '__tf_row');
+          row.appendChild(el('div', '__tf_txt', item.text || ''));
+          var go = el('button', '__tf_act', UI_TXT.jump);
+          go.addEventListener('click', function () {
+            if (scrollToAnchor(item)) closeNotes();
+          });
+          var del = el('button', '__tf_act', UI_TXT.del);
+          del.addEventListener('click', function () {
+            var a = loadJSON('bm', []); a.splice(idx, 1); saveJSON('bm', a); renderLists();
+          });
+          row.appendChild(go); row.appendChild(del); lists.appendChild(row);
+        })(bms[i], i);
+      }
+      lists.appendChild(el('h4', '', UI_TXT.hlList + ' (' + hls.length + ')'));
+      if (!hls.length) lists.appendChild(el('div', '', UI_TXT.empty));
+      for (var j = 0; j < hls.length; j++) {
+        (function (item, idx) {
+          var row = el('div', '__tf_row');
+          row.appendChild(el('div', '__tf_txt', item.text || ''));
+          var go = el('button', '__tf_act', UI_TXT.jump);
+          go.addEventListener('click', function () {
+            if (scrollToAnchor(item)) closeNotes();
+          });
+          var del = el('button', '__tf_act', UI_TXT.del);
+          del.addEventListener('click', function () {
+            var a = loadJSON('hl', []); a.splice(idx, 1); saveJSON('hl', a); renderLists();
+          });
+          row.appendChild(go); row.appendChild(del); lists.appendChild(row);
+        })(hls[j], j);
+      }
+      panel.appendChild(lists);
+    }
+    bAddBm.addEventListener('click', function () {
+      var a = currentAnchor();
+      if (!a) { pageToast(UI_TXT.noSel); return; }
+      var arr = loadJSON('bm', []);
+      arr.push({ text: a.text.slice(0, 120), key: a.key, lang: a.lang, t: Date.now() });
+      saveJSON('bm', arr); renderLists();
+    });
+    bAddHl.addEventListener('click', function () {
+      var sel = '';
+      try { sel = (window.getSelection && String(window.getSelection())) || ''; } catch (e) {}
+      sel = sel.replace(/\s+/g, ' ').trim();
+      if (sel.length < 2) {
+        var a = currentAnchor(); sel = a ? a.text : '';
+        if (sel.length < 2) { pageToast(UI_TXT.noSel); return; }
+      }
+      var key = sel.replace(/\s+/g, '').slice(0, 40);
+      var arr = loadJSON('hl', []);
+      arr.push({ text: sel.slice(0, 1000), key: key, t: Date.now() });
+      saveJSON('hl', arr);
+      paintHighlights();
+      renderLists();
+    });
+    bExp.addEventListener('click', function () {
+      var arr = loadJSON('hl', []);
+      if (!arr.length) { pageToast(UI_TXT.hlEmpty); return; }
+      var lines = [];
+      lines.push(UI_TXT.exportTitle);
+      lines.push(UI_TXT.bookLabel + BOOK_KEY);
+      lines.push(UI_TXT.timeLabel + new Date().toLocaleString());
+      lines.push('');
+      for (var i = 0; i < arr.length; i++) lines.push((i + 1) + '. ' + (arr[i].text || ''));
+      var text = lines.join('\n') + '\n';
+      try {
+        var path = window.AndroidTts.exportText('boya_' + BOOK_KEY, text);
+        if (path) pageToast(UI_TXT.saved + '\n' + path);
+        else pageToast(UI_TXT.exportFail);
+      } catch (e) {}
+    });
+    bClose.addEventListener('click', closeNotes);
+    document.body.appendChild(panel);
+    renderLists();
+  }
+  window.__tfNotesPanel = showNotes;
+
+  /* Re-apply saved highlight marks after the DOM is ready. Class __tf_note is
+     deliberately separate from __tf_active (reading follow highlight): deleting
+     a highlight must never clear the sentence being read, and vice versa. */
+  function paintHighlights() {
+    var arr = loadJSON('hl', []), i, j, arr2, k;
+    arr2 = S.seq.chunks || [];
+    /* Clear first, then repaint: a deleted highlight has to disappear without
+       reloading the page. */
+    for (k = 0; k < arr2.length; k++) {
+      var e = arr2[k].el;
+      if (e && e.className != null) {
+        e.className = String(e.className).replace(/\s*__tf_note/g, '');
+      }
+    }
+    for (i = 0; i < arr.length; i++) {
+      var key = arr[i].key;
+      if (!key) continue;
+      for (j = 0; j < arr2.length; j++) {
+        var ch = arr2[j];
+        if ((ch.text || '').replace(/\s+/g, '').slice(0, 40) !== key) continue;
+        var el0 = ch.el;
+        if (!el0 || el0.className == null) break;
+        if (String(el0.className).indexOf('__tf_note') < 0) {
+          el0.className = String(el0.className) + ' __tf_note';
+        }
+        break;
+      }
+    }
+  }
+
   /* ===================== 5. public hooks for the Java layer ===================== */
   window.__tfStopAll = function () { stopAll(); };
   window.__tfStart = function (lang) {
@@ -1152,55 +1517,46 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     var target = btns[key === 'en' ? 1 : 0] || btns[0];
     if (target) target.click();
   };
-  /* Top toolbar "朗读": read both languages in sequence (zh first, then en),
-     playing whichever sessions actually have text. EN stays single-language. */
-  window.__tfReadAll = function () {
-    if (barReady) { beginSequence(true); return; }
-    window.__tfStart('zh');
-  };
-  var _seqLangs = ['zh', 'en'], _seqPos = 0;
-  function beginSequence(fromStart) {
-    var i, lang, total = 0;
-    for (i = 0; i < _seqLangs.length; i++) total += S[_seqLangs[i]].chunks.length;
-    if (!total) return;
-    _seqPos = 0;
-    playSeqStep(fromStart);
-  }
-  function playSeqStep(fromStart) {
-    while (_seqPos < _seqLangs.length && !S[_seqLangs[_seqPos]].chunks.length) _seqPos++;
-    if (_seqPos >= _seqLangs.length) { stopAll(); return; }
-    var lang = _seqLangs[_seqPos];
-    var s = S[lang];
-    killEngine();
-    showBar();
-    if (fromStart) s.idx = 0;
-    s.playing = true; s.gen++;
-    applyScreenLock();
-    s._isSeq = true; s._seqPos = _seqPos;
-    resetQueue(s);
-    fillWindow(s);
-    markNow(s);
-    render(); notifyState();
-  }
-  /* Advance the zh->en sequence to the next language with text, or stop.
-     Returns true when a next language was started. */
-  function advanceSequence() {
-    var active = S.zh._isSeq ? S.zh : (S.en._isSeq ? S.en : null);
-    if (!active) return false;
-    active._isSeq = false; active.playing = false;
-    active.queue = []; clearStuck(active); clearMark(active);
-    _seqPos = active._seqPos + 1;
-    var started = false;
-    while (_seqPos < _seqLangs.length) {
-      var nxt = S[_seqLangs[_seqPos]];
-      if (nxt.chunks.length) { playSeqStep(_seqPos === 0); started = true; break; }
-      _seqPos++;
+  /* 2026-12-01 (Song): top toolbar "朗读" is document-order sequential reading
+     from the CURRENT viewport position. The old implementation played every
+     Chinese chunk, then every English chunk -- useless for bilingual texts where
+     the two languages alternate line by line. A single seq session iterates the
+     ordered chunk list; makeUtt() already honours each chunk's own locale. */
+  function firstVisibleChunkIdx() {
+    var arr = S.seq.chunks, i;
+    if (!arr || !arr.length) return 0;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    for (i = 0; i < arr.length; i++) {
+      var el = arr[i].el;
+      if (!el || !el.getBoundingClientRect) continue;
+      try {
+        var r = el.getBoundingClientRect();
+        if (r.bottom > vh * 0.12 && r.top < vh * 0.92) return i;
+      } catch (e) {}
     }
-    if (!started) { stopAll(); }
-    return started;
+    return 0;
   }
+  window.__tfReadAll = function () {
+    if (!barReady) { window.__tfStart('zh'); return; }
+    var s = S.seq;
+    if (!s.chunks.length) { window.__tfStart('zh'); return; }
+    /* "From the current position" means exactly one of two things, and never a
+       stale saved index: if a session is already reading (including one started
+       by tapping a single line), continue from that sentence; otherwise start at
+       the first block visible on screen. */
+    var act = activeChunk();
+    var idx = act ? findSeqIdx(act) : firstVisibleChunkIdx();
+    /* Position must be set BEFORE begin(): begin() fills the speech queue from
+       s.idx, so assigning it afterwards would speak the old sentence first and
+       then queue a second copy. */
+    S.seq.idx = idx;
+    S.seq.nextIdx = idx;
+    begin('seq', false);
+  };
+  /* Legacy shim: old pages (and the v1.5.0 guards) still call these names. */
+  function beginSequence(fromStart) { window.__tfReadAll(); }
   function finishDefault() {
-    var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : null);
+    var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : (S.seq.playing ? S.seq : null));
     if (!active) { render(); applyScreenLock(); hideBar(); return; }
     active.playing = false; active.queue = []; clearStuck(active); clearMark(active);
     render(); notifyState();
@@ -1231,6 +1587,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     var collected = collect(root);
     S.zh.chunks = collected.zh;
     S.en.chunks = collected.en;
+    S.seq.chunks = collected.ordered && collected.ordered.length
+      ? collected.ordered : collected.zh.concat(collected.en);
     if (!S.zh.chunks.length && !S.en.chunks.length) return;
     if (!pageHasOwnTts()) {
       /* v1.3.4: double-tap-to-read, still registered in the capture phase so a
@@ -1239,7 +1597,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       document.addEventListener('click', onCaretClick, true);
     }
     barReady = buildBar();
-    if (barReady) render();
+    if (barReady) { render(); restorePos(); paintHighlights(); }
     } catch (e) { /* legacy WebView: keep the host page alive */ }
   }
   /* Give an in-page blog-tts.js time to render its own bar before we decide. */

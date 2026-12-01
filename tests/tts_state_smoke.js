@@ -87,6 +87,7 @@ const document = {
   readyState: 'complete',
   head: el(),
   body: body,
+  documentElement: { clientHeight: 800 },
   createElement: function (tag) { return tag === 'div' ? bar : el(); },
   getElementById: function (id) { return id === '__tf_tts_bar' ? bar : null; },
   getElementsByTagName: function () { return []; },

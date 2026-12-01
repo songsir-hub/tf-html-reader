@@ -1,5 +1,25 @@
 # 更新日志 / Changelog
 
+## 1.6.0 (2026-12-01)
+
+**中文**
+
+- 朗读语言判定下沉到**句子**：中英对照文本里点英文行就读英语，点中文行就读中文，不会再因为整段被判为中文而串到中文语音。
+- 顶部「朗读」改为**按文档顺序从当前位置读**：先取正在读的那一句，没有就读屏幕上第一句，中英交替处按顺序自然过渡；不再是"先读完所有中文、再读所有英文"。
+- 新增**续读**：按书保存阅读位置，重新打开自动回到上次看到的地方。
+- 新增**书签**与**划重点**：工具栏「笔记」进入，可打点、列清单、跳转、删除；重点为浅绿底色，与朗读跟随高亮（浅金底）区分。
+- 新增**导出重点**：把划出的重点导出为纯文本，存放在 App 外部文件目录 `notes/` 下，导出后提示完整路径。
+- 回归守卫：新增 verify_reading_state，接入两个 CI workflow。
+
+**English**
+
+- Language detection now runs **per sentence**: in a bilingual page, tapping an English line reads English and a Chinese line reads Chinese, instead of the whole paragraph being classified once.
+- The toolbar "Read aloud" now reads **in document order from the current position** — the sentence being read, else the first one on screen — so bilingual lines alternate naturally instead of "all Chinese, then all English".
+- Added **resume**: the reading position is stored per book and restored on reopen.
+- Added **bookmarks** and **highlights** behind a "Notes" toolbar button: add, list, jump, delete. Highlights use a light green background, distinct from the reading-follow highlight.
+- Added **highlight export** to plain text under `notes/` in the app's external files directory, with the full path reported after export.
+- New verify_reading_state guard wired into both CI workflows.
+
 ## 1.5.0 (2026-11-30)
 
 **中文**
