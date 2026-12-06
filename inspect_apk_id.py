@@ -5,7 +5,7 @@
 「名字带‘老’实为新机包」的误命名，文件名完全不可信。
 唯一可靠判据是 AndroidManifest.xml 内的 versionCode 与 minSdkVersion：
   legacy（老机 Android 4.4）: versionCode 25, minSdk 19, targetSdk 19
-  main  （新机 Android 7+）  : versionCode 28(1.3.9) / 29(1.5.0) / 30(1.6.0) / 31(1.6.1), minSdk 24, targetSdk 29
+  main  （新机 Android 7+）  : versionCode 28(1.3.9) / 29(1.5.0) / 30(1.6.0) / 31(1.6.1) / 32(1.6.2), minSdk 24, targetSdk 29
 
 用法：
   python inspect_apk_id.py <apk1> [apk2 ...]
@@ -89,7 +89,7 @@ def inspect(path: str) -> dict:
     ts = uses.get('targetSdkVersion')
     if vc == 25 and ms == 19:
         kind = 'LEGACY(老机4.4)'
-    elif vc in (28, 29, 30, 31) and ms == 24:
+    elif vc in (28, 29, 30, 31, 32) and ms == 24:
         kind = 'MAIN(新机7+)'
     else:
         kind = 'UNKNOWN/其他版本'

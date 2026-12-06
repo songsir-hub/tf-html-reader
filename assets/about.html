@@ -19,6 +19,10 @@
   h1{font-size:26px; margin:0 0 2px; letter-spacing:.02em;}
   h1 .en{display:block; font-size:15px; font-weight:500; color:var(--muted); margin-top:4px;}
   .lead{color:var(--muted); font-size:14px; margin:0 0 22px;}
+  .brand{display:flex; align-items:center; gap:16px; margin:0 0 22px;}
+  .brand .seal{width:64px; height:64px; flex:none; border-radius:3px;}
+  .brand h1{margin:0;}
+  .brand .lead{margin:4px 0 0;}
   section{
     background:var(--card); border:1px solid var(--line); border-radius:12px;
     padding:16px 18px; margin:14px 0;
@@ -38,8 +42,23 @@
 <body>
 <div class="wrap">
 
-  <h1>博雅阅读器<span class="en">Boya Reader</span></h1>
-  <p class="lead">轻量级本地阅读器 · Lightweight local reader</p>
+  <div class="brand">
+    <svg class="seal" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="博雅阅读 印章">
+      <rect width="192" height="192" fill="#b4402f"/>
+      <rect x="9" y="9" width="174" height="174" fill="none" stroke="#fffcf5" stroke-width="4"/>
+      <rect x="16" y="16" width="160" height="160" fill="none" stroke="#fffcf5" stroke-width="2"/>
+      <g fill="#fffcf5" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="74" font-weight="700" text-anchor="middle" dominant-baseline="central">
+        <text x="61" y="58">博</text>
+        <text x="131" y="58">雅</text>
+        <text x="61" y="134">阅</text>
+        <text x="131" y="134">读</text>
+      </g>
+    </svg>
+    <div>
+      <h1>博雅阅读器<span class="en">Boya Reader</span></h1>
+      <p class="lead">轻量级本地阅读器 · Lightweight local reader</p>
+    </div>
+  </div>
 
   <section>
     <h2>本阅读器特点<span class="en">Features</span></h2>
@@ -81,8 +100,8 @@
         <span class="en">Audio quality: TTS reading can use the device's built-in speech engine, whose quality depends on the manufacturer's preinstalled version. When online, Microsoft neural voices are available via TTS Server for near-human speech quality.</span>
       </li>
       <li>
-        <span class="cn">格式：追求极致小巧高效，支持 html / htm、TXT、Markdown、Word（docx）、EPUB；PDF 等格式不适合小屏幕阅读，建议转成 EPUB 或 DOCX，对转换难度大的文件可提供转换服务。</span>
-        <span class="en">Formats: designed to be compact and efficient, the app supports html / htm, TXT, Markdown, Word (docx), and EPUB; formats such as PDF are less suitable for small screens, so converting to EPUB or DOCX is recommended, with a conversion service available for difficult files.</span>
+        <span class="cn">格式：追求极致小巧高效，支持 html / htm、TXT、Markdown、Word（docx）、EPUB。暂不支持 PDF，原因有二：一是 PDF 按 A4 纸面排版，不适合小屏幕（正文小字要么缩成芝麻、要么来回缩放）；二是渲染 PDF 需内置整套引擎，会让软件体积大幅膨胀，与「极致小巧」的定位冲突。PDF 建议先转成 EPUB 或 DOCX 再读，对转换难度大的文件可提供转换服务。</span>
+        <span class="en">Formats: designed to be compact and efficient, the app supports html / htm, TXT, Markdown, Word (docx), and EPUB. PDF is not supported for two reasons: first, PDF is laid out for A4 paper and suits small screens poorly (small body text must be zoomed in and out constantly); second, rendering PDF requires a built-in engine that would bloat the app far beyond its minimal footprint. Convert PDF to EPUB or DOCX first; a conversion service is available for difficult files.</span>
       </li>
     </ul>
   </section>

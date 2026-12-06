@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## 1.6.2 (2026-12-06)
+
+**中文**
+
+- 启动图标与「关于」页品牌统一为**四字「博雅阅读」印章**（沿用 12-02 换上的新图标重新打包；1.6.1 及更早仍为旧"书本+"双字图标）。
+
+**English**
+
+- Launcher icon and the "About" page brand unified to the four-character "博雅阅读" seal (re-packaging the new icon added on 12-02; 1.6.1 and earlier still carry the old "book+" two-character icon).
+
 ## 1.6.1 (2026-12-01)
 
 **中文**
