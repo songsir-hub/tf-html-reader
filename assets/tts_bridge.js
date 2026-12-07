@@ -182,6 +182,7 @@ var UI_DICT = {
     groupOther: "其他 / Other",
     labelSpeed: "语速 / Speed",
     labelVoice: "音色 / Voice",
+    labelExpand: "展开朗读控制 / 双击正文也可切换",
     blackout: "后台播放",
     blackoutOn: "后台播放 ✓",
     blackoutTitle: "默认朗读时屏幕常亮；开启后进入后台播放，可黑屏继续听，点屏幕唤醒",
@@ -222,6 +223,7 @@ var UI_DICT = {
     groupOther: "Other",
     labelSpeed: "Speed",
     labelVoice: "Voice",
+    labelExpand: "Show reading controls / or double-tap the text",
     blackout: "Background playback",
     blackoutOn: "Background playback ✓",
     blackoutTitle: "Screen stays on while reading by default; when on, audio continues with the screen off. Tap the screen to wake.",
@@ -262,6 +264,7 @@ var UI_DICT = {
     groupOther: "其他 / Other",
     labelSpeed: "語速 / Speed",
     labelVoice: "音色 / Voice",
+    labelExpand: "展開朗讀控制 / 雙擊正文也可切換",
     blackout: "後台播放",
     blackoutOn: "後台播放 ✓",
     blackoutTitle: "預設朗讀時螢幕常亮；開啟後進入後台播放，可關閉螢幕繼續聽，點螢幕喚醒。",
@@ -577,6 +580,11 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
   var S = { zh: newSession('zh'), en: newSession('en'), seq: newSession('seq') };
   var rateIdx = 1, voiceName = '', barReady = false;
+  /* Declared up here (not next to setBarCollapsed, which sits far below) because
+     begin() runs long before that point in source order: an undeclared read would
+     be undefined for the first session and silently skip the auto-collapse. */
+  var barCollapsed = false;
+  var barUserPinned = false;
 
   /* Restore the reading setup (voice + speed) saved by the native bridge. TTS
      Server voices are engine-provided, so the saved name is only applied by the
@@ -644,6 +652,12 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     render(); notifyState();
     applyScreenLock();
     hideBar();
+    /* Stopping means the user is back to navigating the book, so give the full
+       controls back for the next run rather than leaving them folded. Song also
+       noted the top toolbar carries its own stop button, so a folded bar never
+       takes away the ability to stop. */
+    barUserPinned = false;
+    setBarCollapsed(false, false);
   }
   function pauseSession() { killEngine(); applyScreenLock(); render(); notifyState(); }
 
@@ -685,6 +699,11 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     killEngine();
     applyScreenLock();
     showBar();
+    /* Fold the controls away as soon as reading starts (the point of the whole
+       exercise: give the text the screen). A user who expanded the bar by hand
+       keeps it expanded — setBarCollapsed respects barUserPinned via the
+       byUser flag, and here we are not the user. */
+    if (!barUserPinned) setBarCollapsed(true, false);
     var s = S[lang];
     if (!s.chunks.length) { applyScreenLock(); return; }
     if (fromStart || s.idx >= s.chunks.length) s.idx = 0;
@@ -923,6 +942,16 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
        read it aloud, which caused constant accidental reads and stole the
        single tap from TOC navigation. */
     if (!isDoubleTap(e)) return;
+    /* 2026-12-07 Song: while a session is running, a double tap on the body is
+       the gesture for "show/hide the reading controls" instead of "start reading
+       from here". Listening is the one time the controls are not needed, and
+       this is the only way to get them out of the way in landscape without
+       leaving the reader with no way to bring them back. Reading from a new
+       sentence is still available: expand the bar and use 读/Read. */
+    if (S.zh.playing || S.en.playing || S.seq.playing) {
+      setBarCollapsed(!barCollapsed, true);
+      return;
+    }
     var x = e.clientX, y = e.clientY;
     var node = null, off = 0;
     if (document.caretPositionFromPoint) {
@@ -1078,7 +1107,25 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     '.__tf_scoff{font:12px/1.2 inherit;padding:4px 9px;border-radius:5px;cursor:pointer;' +
       'border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff);' +
       'color:var(--tf-bar-fg,#2b3440);white-space:nowrap;margin-left:2px}' +
-    '.__tf_scoff.on{background:var(--tf-accent,#e9e0cc);color:var(--tf-bar-fg,#2f4a63);font-weight:600}';
+    '.__tf_scoff.on{background:var(--tf-accent,#e9e0cc);color:var(--tf-bar-fg,#2f4a63);font-weight:600}' +
+    /* 2026-12-07 Song: "横屏时文章正文只剩一行". The bar is three rows tall
+       (controls + one row per language session + the current-sentence line) and
+       sits above the chapter nav, so in landscape it can eat most of the
+       viewport. Listening never needs those controls on screen, so the bar
+       collapses to a single slim strip while reading and is restored by a
+       double tap on the text. Nothing is removed from the DOM — the rows are
+       just hidden — so every handler and the existing layout code keep working.
+       A tiny grip on the left makes it obvious the strip can be brought back. */
+    '#__tf_tts_bar.__tf_collapsed{padding:4px 10px}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_ctl,' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_now{display:none}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_sess{margin:0;gap:6px}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_prog{min-width:40px}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_play,.__tf_collapsed .__tf_stop{padding:4px 10px}' +
+    '.__tf_grip{display:none;width:20px;height:20px;margin-right:4px;flex:0 0 auto;' +
+      'align-items:center;justify-content:center;border-radius:4px;cursor:pointer;' +
+      'color:var(--tf-bar-fg,#7a715f);font-size:15px;line-height:1}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_grip{display:flex}';
 
   /* Only a bar that actually rendered counts. A page may reference blog-tts.js
      that 404s on the TF card; in that case we must still provide our own bar. */
@@ -1146,6 +1193,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     var bar = document.createElement('div');
     bar.id = '__tf_tts_bar';
     var html = '<div class="__tf_ctl">' +
+      /* Grip: only visible while collapsed (CSS above). Tapping it brings the
+         controls back without hunting for the double-tap gesture. */
+      '<span class="__tf_grip" id="__tf_grip" title="' + UI_TXT.labelExpand + '">▴</span>' +
       '<label for="__tf_speed">' + UI_TXT.labelSpeed + '</label><select id="__tf_speed">';
     for (var i = 0; i < RATES.length; i++) {
       html += '<option value="' + i + '"' + (i === rateIdx ? ' selected' : '') + '>' + RATE_LABELS[i] + '</option>';
@@ -1183,6 +1233,12 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     var speedSel = bar.querySelector('#__tf_speed');
     speedSel.addEventListener('change', function () {
       setRate(parseInt(speedSel.value, 10));
+    });
+    var gripEl = bar.querySelector('#__tf_grip');
+    if (gripEl) gripEl.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      setBarCollapsed(false, true);
     });
 
     var voiceSel = bar.querySelector('#__tf_voice');
@@ -1250,6 +1306,33 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (bar) bar.style.display = 'none';
     resetBodyPad();
   }
+  /* ===================== 3c. auto-collapse the bar while reading ============
+     2026-12-07 Song: in landscape the article body was down to a single line
+     because the reading bar plus chapter nav stood on most of the viewport. He
+     asked for the reading controls to fold away while listening and come back on
+     a double tap. Reading is exactly when the pacing/voice controls are least
+     needed, so the bar folds to one slim strip on start and is restored on
+     double tap (or on the grip, for discoverability). The user's manual choice
+     wins: once he expands it by hand we leave it alone until he collapses it
+     again, so a mid-book re-render cannot fight him. */
+  /* barCollapsed / barUserPinned are declared near the session table above,
+     because begin() reaches them long before this point in source order. */
+  function setBarCollapsed(on, byUser) {    var bar = document.getElementById('__tf_tts_bar');
+    if (!bar) return;
+    if (byUser) barUserPinned = true;
+    if (barCollapsed === on) { layoutBar(); return; }
+    barCollapsed = on;
+    if (on) bar.className += ' __tf_collapsed';
+    else bar.className = String(bar.className).replace(/\s*__tf_collapsed/g, '');
+    layoutBar();
+    /* The bar shrank, so the follow-along scroll window grew: re-run it so the
+       current sentence is not left hidden behind where the bar used to be. */
+    try {
+      var act = document.querySelector('.__tf_active');
+      if (act) followScroll(act);
+    } catch (e) {}
+  }
+  function toggleBar() { setBarCollapsed(!barCollapsed, true); }
   /* ===================== 3c. keep-screen-on during reading =====================
      Default: while a session is reading, the screen stays on so the user can follow
      along (FLAG_KEEP_SCREEN_ON on the activity window). The "息屏播放" (screen-off
