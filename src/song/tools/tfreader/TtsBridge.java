@@ -433,7 +433,14 @@ public class TtsBridge {
                 res = tts.speak(text, TextToSpeech.QUEUE_ADD, b, id);
             }
             if (res != TextToSpeech.SUCCESS) complete(id, "error", "synthesis-failed");
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            /* Throwable, not Exception: an engine that dies on a pathological
+               sentence can surface as an Error (AssertionError from a broken
+               vendor engine, OOME on a huge span). Letting that escape would
+               crash the whole app — which is what "读了几段之后系统弹出错" looks
+               like. A failed sentence is survivable: report it and let the JS
+               queue move on. */
+            debugLog("doSpeak failed: " + e);
             complete(id, "error", "synthesis-failed");
         }
     }
@@ -475,6 +482,14 @@ public class TtsBridge {
         synchronized (live) {
             if (markCancelled) cancelled.addAll(live);
             live.clear();
+            /* 2026-12-07: cancelled only ever shrank via complete()'s remove, so a
+               long reading session grew it without bound — one entry per sentence
+               cancelled by a rate change, a voice change or a file switch. The set
+               exists solely to swallow the in-flight callbacks of what we just
+               stopped, and those all land within moments; keeping thousands of
+               dead ids around is pure leak. Cap it: the engine's own callbacks for
+               anything older are already consumed by definition. */
+            if (cancelled.size() > 256) cancelled.clear();
         }
         synchronized (waiting) { waiting.clear(); }
         /* Reconfigure once at the start of the next session, never per sentence. */
@@ -486,24 +501,46 @@ public class TtsBridge {
     public void stopAll() { stopEngine(true); }
 
     private void complete(String id, String type, String err) {
-        boolean suppressed;
-        synchronized (live) {
-            live.remove(id);
-            suppressed = cancelled.remove(id);
+        /* Wrapped end to end: this is reached from the engine's callback thread,
+           where any escaping throwable terminates the process (Android shows its
+           own crash dialog, exactly the symptom Song reported). */
+        try {
+            boolean suppressed;
+            synchronized (live) {
+                live.remove(id);
+                suppressed = cancelled.remove(id);
+            }
+            if (suppressed) return;
+            event(id, type, err);
+        } catch (Throwable t) {
+            debugLog("complete failed: " + t);
         }
-        if (suppressed) return;
-        event(id, type, err);
     }
 
+    /* 2026-12-07 Song: "读了几段之后停止，系统单独弹出错" — that is Android's own
+       crash dialog, not one of our toasts, so something on a NON-UI thread threw
+       and took the process down.
+
+       The two posting helpers below are called from the TTS engine's callback
+       thread (UtteranceProgressListener -> complete -> event/toast). Both used
+       act.runOnUiThread without a guard, and that call throws
+       IllegalStateException once the activity is finishing or destroyed — a race
+       that IS reachable here, because the engine keeps firing completion
+       callbacks for a while after onDestroy shut it down. An exception thrown on
+       an engine thread is uncaught by definition, so the whole app dies and the
+       system shows the crash dialog. Every other posting site in this class was
+       already wrapped; these two were the gap. */
     private void event(final String id, final String type, final String err) {
         if (id == null) return;
+        if (act == null) return;
         act.runOnUiThread(new Runnable() {
             public void run() {
                 try {
+                    if (web == null) return;
                     String js = "window.__ttsEvent&&window.__ttsEvent(" + q(id) + ",'" + type
                             + "'," + q(err) + ")";
                     web.evaluateJavascript(js, null);
-                } catch (Exception ignored) {}
+                } catch (Throwable ignored) {}
             }
         });
     }
@@ -513,9 +550,15 @@ public class TtsBridge {
     }
 
     private void toast(final String msg) {
-        act.runOnUiThread(new Runnable() {
-            public void run() { Toast.makeText(act, msg, Toast.LENGTH_LONG).show(); }
-        });
+        if (act == null) return;
+        try {
+            act.runOnUiThread(new Runnable() {
+                public void run() {
+                    try { Toast.makeText(act, msg, Toast.LENGTH_LONG).show(); }
+                    catch (Throwable ignored) {}
+                }
+            });
+        } catch (Throwable ignored) {}
     }
 
     /** True when the device has a TTS engine we can actually drive. Cheap API-19

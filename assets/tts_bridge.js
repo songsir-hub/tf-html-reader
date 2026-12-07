@@ -1317,7 +1317,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
      again, so a mid-book re-render cannot fight him. */
   /* barCollapsed / barUserPinned are declared near the session table above,
      because begin() reaches them long before this point in source order. */
-  function setBarCollapsed(on, byUser) {    var bar = document.getElementById('__tf_tts_bar');
+  function setBarCollapsed(on, byUser) {
+    var bar = document.getElementById('__tf_tts_bar');
     if (!bar) return;
     if (byUser) barUserPinned = true;
     if (barCollapsed === on) { layoutBar(); return; }
