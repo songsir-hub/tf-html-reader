@@ -15,6 +15,20 @@
          implicit) on the main minSdk-24 build. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
+    <!-- 2026-12-07 hardening: declare the TTS service intent so the package
+         visibility rules introduced in API 30 can never filter it out.
+         detectEngine() asks PackageManager for exactly this action
+         (TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE). targetSdk is 29 today,
+         which is exempt, but the moment it rises to 30+ every query without a
+         matching <queries> entry returns empty — and ALL devices would lose the
+         read button at once. Declaring it now costs nothing and removes that
+         latent break. Ignored by pre-30 packagers. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

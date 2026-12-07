@@ -221,6 +221,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         disableServiceWorkers();
         buildUi();
 
+        TtsBridge.setLogDir(getFilesDir());
         bridgeJs = readAsset("tts_bridge.js");
         zips = new ZipIndex(getContentResolver(), getCacheDir());
         if (singleFileMode) {
@@ -691,6 +692,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         The server also stops injecting the bridge, so pages never build a bar. */
     @Override
     public void onTtsUnavailable(String reason) {
+        TtsBridge.debugLog("onTtsUnavailable: " + reason + " (controls hidden; will re-probe on next resume)");
         ttsAvailable = false;
         if (btnRead != null) btnRead.setVisibility(View.GONE);
         if (btnStop != null) btnStop.setVisibility(View.GONE);
@@ -1506,6 +1508,42 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 playbackWakeLock.release();
             }
         } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        /* 2026-12-07 self-heal — Song: "装上本来好用，下午演示时朗读按钮整条没了，
+           重装后又好了". No code difference between 1.6.0/1.6.1/1.6.2 (tts_bridge.js
+           and the dex are byte-identical for the TTS paths), so the loss was a
+           false negative at startup, most likely PackageManager not yet reporting
+           the TTS service right after the install.
+
+           The startup probe used to be final: one miss hid the read controls for
+           the whole process, and the engine never got a second chance. Here we
+           give it that second chance whenever the activity comes back to the
+           foreground — cheap, silent, and it cannot regress a working device
+           because it only ever turns a hidden button back on. */
+        if (!ttsAvailable) recheckTts();
+    }
+
+    /** Retry engine detection after a startup miss; if it now succeeds, restart
+        the activity so it rebuilds with the reading bridge injected.
+        The bridge is handed to LocalHttpServer in onCreate (its field is final),
+        so a plain page reload would not add the read bar. recreate() is the only
+        clean way to redo that wiring — and it re-runs the whole startup path, so
+        the restored state matches a normal launch exactly. */
+    private void recheckTts() {
+        try {
+            TtsBridge probe = new TtsBridge(this, web, this);
+            if (!probe.isEnginePresent()) { probe.shutdown(); return; }
+            probe.shutdown();
+            TtsBridge.debugLog("recheckTts: engine recovered on resume, recreating activity");
+            ttsNoticeShown = false;
+            recreate();
+        } catch (Throwable t) {
+            TtsBridge.debugLog("recheckTts failed: " + t);
+        }
     }
 
     @Override

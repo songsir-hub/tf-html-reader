@@ -527,23 +527,85 @@ public class TtsBridge {
     /** Does ANY TextToSpeech engine exist on this device? Asked synchronously via
         the PackageManager, which works on API 19 (unlike getEngines(), which is
         API 14+ but only reports the default). A Settings fallback covers stripped
-        vendor ROMs whose engine never registered the intent filter. */
+        vendor ROMs whose engine never registered the intent filter.
+
+        2026-12-07 hardening — Song reported "下午演示时朗读按钮整条消失，重装后又好了".
+        Two independent failure modes can produce a false negative here:
+
+        (a) PackageManager cache lag. Right after an install/upgrade the package
+            index may still report the TTS service set from before, so
+            queryIntentServices returns empty even though the engine is fine. The
+            old code resolved the engine set exactly once in onCreate and, on a
+            miss, dropped the reading UI for the whole process lifetime — the
+            engine never got a second look, so the only cure was reinstalling.
+        (b) queryIntentServices is subject to package visibility filtering. The
+            current targetSdk is 29 so it is not filtered yet, but the moment the
+            target is raised to 30+ every query without a matching <queries> entry
+            returns empty and ALL devices lose the read button in one go.
+
+        Both are answered by the same shape: never let a single empty result be
+        final. Probe a few times with a short backoff, and record what happened so
+        a future field report can be diagnosed instead of guessed at. */
     private static boolean detectEngine(Activity a) {
+        /* NOTE: this runs on the UI thread, so no Thread.sleep here. Three back
+           to back probes cost microseconds each and already cover the common
+           "index not refreshed yet" case; anything worse is handled by
+           MainActivity re-checking on resume (see recheckTts later). */
+        for (int attempt = 0; attempt < 3; attempt++) {
+            String via = probeEngineOnce(a);
+            if (via != null) {
+                debugLog("detectEngine: found via " + via + " (attempt " + (attempt + 1) + ")");
+                return true;
+            }
+        }
+        debugLog("detectEngine: no engine after 3 probes");
+        return false;
+    }
+
+    /** One probe pass. Returns how the engine was found, or null when not found. */
+    private static String probeEngineOnce(Activity a) {
         try {
             Intent i = new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
             List<ResolveInfo> r = a.getPackageManager().queryIntentServices(i, 0);
-            if (r != null && !r.isEmpty()) return true;
-        } catch (Throwable ignored) {}
+            if (r != null && !r.isEmpty()) return "queryIntentServices(" + r.size() + ")";
+        } catch (Throwable t) {
+            debugLog("probeEngineOnce: queryIntentServices threw " + t);
+        }
         try {
             String synth = android.provider.Settings.Secure.getString(
                     a.getContentResolver(), "tts_default_synth");
             if (synth != null && synth.length() > 0) {
                 a.getPackageManager().getPackageInfo(synth, 0);
-                return true;
+                return "settings.tts_default_synth=" + synth;
+            }
+        } catch (Throwable t) {
+            debugLog("probeEngineOnce: settings fallback threw " + t);
+        }
+        return null;
+    }
+
+    /** Field diagnostics. Release builds have no logcat access, so drop the same
+        line in the app's private dir and keep the file bounded. Best effort only:
+        a diagnostics failure must never break reading. */
+    static void debugLog(String msg) {
+        try {
+            java.io.File dir = DIR;
+            if (dir == null) return;
+            java.io.File f = new java.io.File(dir, "tts-debug.log");
+            if (f.length() > 64 * 1024) f.delete();
+            java.io.FileWriter w = new java.io.FileWriter(f, true);
+            try {
+                w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss",
+                        java.util.Locale.US).format(new java.util.Date()) + "  " + msg + "\n");
+            } finally {
+                w.close();
             }
         } catch (Throwable ignored) {}
-        return false;
     }
+
+    /** Set once by the activity so debugLog has somewhere to write. */
+    private static java.io.File DIR = null;
+    static void setLogDir(java.io.File d) { DIR = d; }
 
     /** True when the engine reports at least one usable voice for the device
         locale, Chinese or English. Advisory only: it drives a one-off toast, not
