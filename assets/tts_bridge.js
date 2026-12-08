@@ -670,20 +670,46 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     return u;
   }
   /* A single watchdog guards the HEAD of the queue. If the engine ever goes
-     completely silent, rebuild the window from current progress. */
+     completely silent, rebuild the window from current progress.
+     2026-12-08 (Song): with TTS Server's async 401 retry the engine can stall on
+     the head utterance for well over 30s, so the old "re-read the same head"
+     watchdog looped: cancel -> re-read -> 401 again -> cancel ... the user heard
+     the SAME sentence 3-4 times and the highlight never advanced. Two fixes:
+       (a) base timeout cut 30s -> 12s so a stalled head recovers faster;
+       (b) per-head stuck counter: after the head has failed TWICE in a row, we
+           stop re-reading it and force-advance s.idx past it (drop one sentence
+           rather than freeze forever). The counter resets whenever the head id
+           actually changes. */
   function armWatchdog(s) {
     clearStuck(s);
     if (!s.playing || !s.queue.length) return;
     var head = s.queue[0], gen = s.gen;
-    var ms = Math.max(30000, head.text.length * 500 + 8000);
+    var baseMs = Math.max(12000, head.text.length * 400 + 6000);
+    /* stuckN: how many times THIS head has already been cancelled-and-reread. */
+    var stuckN = (s.queue[0]._stuck) ? s.queue[0]._stuck : 0;
     s.timer = setTimeout(function () {
-      if (!s.playing || s.gen !== gen || !s.queue.length ||
-          s.queue[0].id !== head.id) return;
+      if (!s.playing || s.gen !== gen || !s.queue.length) return;
+      var cur = s.queue[0];
+      if (cur.id !== head.id) return;   /* head moved on; nothing stuck */
       try { window.AndroidTts.cancel(); } catch (e) {}
       try { synth.cancel(); } catch (e) {}
-      s.queue = []; s.nextIdx = s.idx;
-      fillWindow(s);
-    }, ms);
+      if (stuckN >= 2) {
+        /* Same head has looped 2 times: force-advance past it so the highlight
+           and playback actually move. s.idx/nextIdx jump to head.idx + 1 and we
+           refill from there (one sentence is dropped, which is the lesser evil
+           compared to an infinite re-read loop). */
+        s.queue = [];
+        s.idx = head.idx + 1;
+        s.nextIdx = head.idx + 1;
+        if (s.idx >= s.chunks.length) { s.playing = false; finishDefault(); return; }
+        fillWindow(s);
+      } else {
+        cur._stuck = stuckN + 1;
+        s.queue = []; s.nextIdx = s.idx;
+        fillWindow(s);
+        armWatchdog(s);   /* re-arm for the (now bumped) head */
+      }
+    }, baseMs);
   }
   function fillWindow(s) {
     if (!s.playing) return;
@@ -1624,23 +1650,52 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (!barReady) { window.__tfStart('zh'); return; }
     var s = S.seq;
     if (!s.chunks.length) { window.__tfStart('zh'); return; }
-    /* "From the current position" means exactly one of two things, and never a
-       stale saved index: if a session is already reading (including one started
-       by tapping a single line), continue from that sentence; otherwise start at
-       the first block visible on screen. */
-    var act = activeChunk();
-    var idx = act ? findSeqIdx(act) : firstVisibleChunkIdx();
-    /* Position must be set BEFORE begin(): begin() fills the speech queue from
-       s.idx, so assigning it afterwards would speak the old sentence first and
-       then queue a second copy. */
-    S.seq.idx = idx;
-    S.seq.nextIdx = idx;
+    /* 2026-12-08 (Song): "read in order" ALWAYS starts from the chapter head
+       (chunks[0] = the chapter title), never from a stale saved index or the
+       first visible line. The old `act ? findSeqIdx(act) : firstVisible` meant
+       that after manually jumping to a new chapter, pressing 朗读 resumed from
+       wherever the previous chapter's active chunk mapped into the new queue --
+       i.e. mid-body or a few sentences in, which Song found confusing. Single-tap
+       on a specific sentence (__tfStart) still reads from that sentence; only the
+       "read the whole page / order" entry is pinned to the head now. */
+    s.idx = 0;
+    s.nextIdx = 0;
     begin('seq', false);
   };
   /* Legacy shim: old pages (and the v1.5.0 guards) still call these names. */
   function beginSequence(fromStart) { window.__tfReadAll(); }
+  /* 2026-12-08 (Song): EPUB auto-advance. The EPUB chapter page already carries a
+     __tf_chapnav bar with three links in fixed order [prev, toc, next]; "next"
+     (index 2) has a real href only when there IS a following spine chapter,
+     otherwise it is a disabled __dis link. When a sequential session finishes
+     the LAST sentence of a chapter, load that next-chapter href and read it from
+     its head (chunks[0]) so the whole book plays through without the user
+     re-pressing 朗读 every chapter. */
+  function nextChapterHref() {
+    try {
+      var nav = document.getElementById('__tf_chapnav');
+      if (!nav) return null;
+      var a = nav.querySelectorAll('a');
+      if (a.length < 3) return null;
+      var next = a[2];
+      if (next.className && next.className.indexOf('__dis') >= 0) return null;
+      var href = next.getAttribute && next.getAttribute('href');
+      if (!href || href === '#' || href === 'javascript:void') return null;
+      return href;
+    } catch (e) { return null; }
+  }
   function finishDefault() {
     var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : (S.seq.playing ? S.seq : null));
+    /* Auto-advance only for the sequential (whole-book) session, and only when
+       it genuinely reached the end (idx past the last chunk). */
+    if (active === S.seq && S.seq.idx >= (S.seq.chunks.length || 0)) {
+      var nx = nextChapterHref();
+      if (nx) {
+        stopAll();                 /* clean slate; next chapter re-inits the bridge */
+        try { window.location.href = nx; } catch (e) {}
+        return;
+      }
+    }
     if (!active) { render(); applyScreenLock(); hideBar(); return; }
     active.playing = false; active.queue = []; clearStuck(active); clearMark(active);
     render(); notifyState();

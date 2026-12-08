@@ -330,11 +330,27 @@ public class TtsBridge {
     }
 
     /** Keep the screen on while reading / playing, or release it so the device
-        can sleep. The global black-screen switch always wins. */
+        can sleep. The global black-screen switch always wins.
+        2026-12-08 (Song): the page reports "is a session playing" on every state
+        change, but TTS Server's async 401 retry can make a session flap to
+        false for a moment while audio is actually still flowing, and that flap
+        briefly cleared FLAG_KEEP_SCREEN_ON -> the screen slept mid-reading. So
+        we LATCH: once a playing session has turned the screen lock on, we only
+        release it on an EXPLICIT stop request that is NOT followed by a new
+        "playing=true" within the grace window. A simple latch that only turns
+        OFF when the page says playing=false AND no utterance is in flight. */
+    private volatile boolean readingLatched = false;
     @JavascriptInterface
     public void setScreenLock(final boolean keepOn) {
         lastKeepOn = keepOn;
-        final boolean effective = keepOn && !blackout;
+        /* Latch ON as soon as the page says a session is playing. */
+        if (keepOn) readingLatched = true;
+        /* Only release when the page says stop AND the engine has no live
+           utterance in flight (avoids the 401-retry flap from sleeping us). */
+        if (!keepOn && engineIdle()) {
+            readingLatched = false;
+        }
+        final boolean effective = (readingLatched || keepOn) && !blackout;
         if (act == null) return;
         act.runOnUiThread(new Runnable() {
             public void run() {
@@ -346,6 +362,18 @@ public class TtsBridge {
                 } catch (Throwable ignored) {}
             }
         });
+    }
+    /** True when no utterance is currently in the native queue (safe to let the
+        screen sleep). Used so a transient playing=false during a 401 retry does
+        not momentarily drop the keep-on flag. */
+    private boolean engineIdle() {
+        try {
+            synchronized (live) {
+                return live.isEmpty();
+            }
+        } catch (Throwable t) {
+            return true;
+        }
     }
 
     /** Release the keep-screen-on flag from the native side (page navigation / destroy). */
