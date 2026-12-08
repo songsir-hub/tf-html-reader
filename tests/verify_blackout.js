@@ -53,9 +53,19 @@ assert.ok(/android\.permission\.WAKE_LOCK/.test(manifest),
 assert.ok(/holdPlaybackWakeLock\(false\);/.test(main) &&
           main.indexOf('holdPlaybackWakeLock(false);', main.indexOf('protected void onDestroy()')) > 0,
   'wake lock must be released on destroy');
-assert.ok(/effective = keepOn && !blackout/.test(bridgeJava) &&
-          /if \(effective\) w\.addFlags/.test(bridgeJava),
+/* 2026-12-08: the per-page keep-on request is LATCHED while a session is
+   playing (so a TTS-Server 401 retry flap cannot momentarily drop the flag and
+   sleep the screen mid-reading). The latch still obeys the global blackout
+   switch -- `!blackout` remains the decisive override. Accept either the
+   original `keepOn && !blackout` or the latched `(readingLatched || keepOn) && !blackout`. */
+assert.ok(
+  /effective = \(readingLatched \|\| keepOn\) && !blackout/.test(bridgeJava) ||
+  /effective = keepOn && !blackout/.test(bridgeJava),
+  'TtsBridge effective keep-on must be gated by !blackout (latch ok, blackout always wins)');
+assert.ok(/if \(effective\) w\.addFlags/.test(bridgeJava),
   'TtsBridge must let the global switch override per-page keep-on requests');
+assert.ok(/readingLatched/.test(bridgeJava) && /engineIdle\(\)/.test(bridgeJava),
+  'keep-on latch must only release when the engine has no live utterance (401-retry flap safe)');
 assert.ok(/@JavascriptInterface\s+public void setBlackout\(boolean on\)/.test(bridgeJava),
   'setBlackout must be reachable from the injected bridge button');
 assert.ok(/window\.__tfSetBlackout = function \(on\)/.test(js) &&
