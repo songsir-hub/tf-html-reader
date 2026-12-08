@@ -40,13 +40,23 @@ for (const k of ["['zh', 'en', 'seq']"]) {
   const n = js.split(k).length - 1;
   assert.ok(n >= 3, `seq must be enumerated in every session loop (found ${n})`);
 }
-assert.ok(/var act = activeChunk\(\);\s*\n\s*var idx = act \? findSeqIdx\(act\) : firstVisibleChunkIdx\(\);/.test(js),
-  'top toolbar must continue from the active sentence, else the first visible one');
-assert.ok(/S\.seq\.idx = idx;\s*\n\s*S\.seq\.nextIdx = idx;\s*\n\s*begin\('seq', false\);/.test(js),
-  'idx must be assigned BEFORE begin(): begin() fills the speech queue from s.idx');
+/* 2026-12-08 (Song): "read in order" is now pinned to the CHAPTER HEAD -- it must
+   ALWAYS start at chunks[0] (the chapter title), never from a stale active chunk
+   or the first visible line. The old behaviour (continue from activeChunk, else
+   firstVisible) made manually-jumped chapters resume mid-body, which Song found
+   confusing. So the assertions below now require the head-pinned start. */
+assert.ok(/s\.idx = 0;\s*\n\s*s\.nextIdx = 0;/.test(js) &&
+          /S\.seq\.idx = idx;\s*\n\s*S\.seq\.nextIdx = idx;/.test(js) === false,
+  '__tfReadAll must pin the sequential start to the head, not a stale index');
+assert.ok(/s\.idx = 0;/.test(js) && /begin\('seq', false\);/.test(js),
+  'head-pinned start: s.idx=0 then begin() fills the queue from chunks[0]');
+assert.ok(!/var idx = act \? findSeqIdx\(act\) : firstVisibleChunkIdx\(\);/.test(js),
+  'the old active/first-visible start must be gone from __tfReadAll');
 assert.ok(!/_seqLangs/.test(js), 'legacy zh-then-en bucketing is back');
 assert.ok(!/_isSeq|advanceSequence/.test(js), 'legacy sequence hand-off is back');
-assert.ok(/function firstVisibleChunkIdx/.test(js), 'viewport-anchored start is missing');
+/* firstVisibleChunkIdx still EXISTS (taps/bookmarks use it) but __tfReadAll no
+   longer starts from it -- pinning the start to the head is the whole point. */
+assert.ok(/function firstVisibleChunkIdx/.test(js), 'firstVisibleChunkIdx helper must remain');
 
 /* ---------- 3. tap picks the nearest sentence in either language ---------- */
 const cc = js.slice(js.indexOf('function chunkForClick'), js.indexOf('function findSeqIdx'));
