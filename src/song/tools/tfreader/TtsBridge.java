@@ -67,6 +67,13 @@ public class TtsBridge {
     private static final String PREF = "tf_reader";
     private static final String KEY_VOICE = "tts_voice_name";
     private static final String KEY_RATE = "tts_rate_idx";
+    /* 1.6.5: per-language preferred voices (Chinese vs English), so a user can
+       pick a male Chinese voice and a female English voice at the same time.
+       Empty string = "auto" (let the engine match the sentence's own locale). */
+    private static final String KEY_VOICE_ZH = "tts_voice_zh";
+    private static final String KEY_VOICE_EN = "tts_voice_en";
+    private String zhVoiceOverride = "";
+    private String enVoiceOverride = "";
 
     public TtsBridge(Activity act, WebView web, StateListener listener) {
         this.act = act;
@@ -79,6 +86,13 @@ public class TtsBridge {
             String saved = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                     .getString(KEY_VOICE, "");
             if (saved != null && saved.length() > 0) voiceOverride = saved;
+        } catch (Throwable ignored) {}
+        /* 1.6.5: restore per-language preferred voices (empty = auto). */
+        try {
+            android.content.SharedPreferences sp =
+                    act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE);
+            zhVoiceOverride = sp.getString(KEY_VOICE_ZH, "") == null ? "" : sp.getString(KEY_VOICE_ZH, "");
+            enVoiceOverride = sp.getString(KEY_VOICE_EN, "") == null ? "" : sp.getString(KEY_VOICE_EN, "");
         } catch (Throwable ignored) {}
         /* 2026-11-30 (Song): Android 4.4 is NO LONGER excluded by SDK version.
            A 讯飞语音引擎 3.0 install on a 4.4 handset was verified working in the
@@ -207,6 +221,32 @@ public class TtsBridge {
         try {
             return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                     .getString(KEY_VOICE, "");
+        } catch (Throwable e) { return ""; }
+    }
+
+    /* 1.6.5: per-language preferred voice. JS settings panel calls this with
+       lang="zh" or "en" and a voice name ("" = auto). Persisted and applied in
+       doSpeak() ahead of the legacy global voiceOverride. */
+    @JavascriptInterface
+    public void setVoiceFor(String lang, String name) {
+        String n = (name == null) ? "" : name;
+        boolean isZh = "zh".equals(lang);
+        if (isZh) zhVoiceOverride = n; else enVoiceOverride = n;
+        try {
+            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(isZh ? KEY_VOICE_ZH : KEY_VOICE_EN, n)
+                    .commit();
+        } catch (Throwable ignored) {}
+    }
+
+    /** Returns the persisted per-language voice for "zh"/"en" ("" = auto). */
+    @JavascriptInterface
+    public String getSavedVoiceFor(String lang) {
+        boolean isZh = "zh".equals(lang);
+        try {
+            return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getString(isZh ? KEY_VOICE_ZH : KEY_VOICE_EN, "");
         } catch (Throwable e) { return ""; }
     }
 
@@ -399,8 +439,14 @@ public class TtsBridge {
 
     private void doSpeak(String id, String text, String lang, float rate) {
         try {
-            String override = voiceOverride;
+            /* 1.6.5: prefer a per-language voice when the user set one in the
+               settings panel (Chinese voice for Chinese sentences, English voice
+               for English sentences). Empty = auto, so fall back to the legacy
+               single global voiceOverride, then to engine auto-matching. */
             String langKey = (lang == null) ? "" : lang;
+            boolean isZh = langKey.startsWith("zh");
+            String perLang = isZh ? zhVoiceOverride : enVoiceOverride;
+            String override = (perLang != null && perLang.length() > 0) ? perLang : voiceOverride;
             Locale loc = parseLocale(lang);
             /* 2026-11-16 fix: the cache key must carry BOTH the voice AND the
                language. The old "V:" + override form was constant for a whole

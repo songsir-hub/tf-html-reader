@@ -109,6 +109,19 @@
     </string-array>
     <string name="btn_language">语言</string>
     <string name="btn_exit">退出</string>
+    <string name="btn_settings">设置</string>
+    <string name="settings_title">设置</string>
+    <string name="settings_about_label">关于</string>
+    <string name="settings_voice_label">朗读音色</string>
+    <string name="settings_voice_zh">中文音色</string>
+    <string name="settings_voice_en">英文音色</string>
+    <string name="settings_voice_auto">自动</string>
+    <string name="settings_voice_hint">中英可各设一个音色：中文段落用中音色，英文段落用英音色（需系统装有对应语种的语音引擎，如 TTS Server 的微软神经音色）。</string>
+    <string name="settings_gzh">公众号</string>
+    <string name="settings_gzh_name">松朗-博雅小筑</string>
+    <string name="settings_gzh_hint">版本更新 · 使用教程 · 反馈交流</string>
+    <string name="settings_email">邮箱</string>
+    <string name="settings_version">版本</string>
     <string name="lang_dialog_title">界面语言</string>
     <string name="lang_follow_system">跟随系统</string>
     <string name="lang_simplified">简体中文</string>

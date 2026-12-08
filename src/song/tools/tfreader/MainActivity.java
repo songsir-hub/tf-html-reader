@@ -35,8 +35,10 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -470,8 +472,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, I18n.t(R.string.btn_background), new View.OnClickListener() {
             public void onClick(View v) { showThemeDialog(); }
         });
-        addButton(bar, I18n.t(R.string.btn_about), new View.OnClickListener() {
-            public void onClick(View v) { showAbout(); }
+        /* 1.6.5 (Song): the About page now lives INSIDE the settings panel (Song's
+           request: "将关于放到设置"). The toolbar button becomes a Settings entry;
+           the full about.html is still reachable from inside the panel. */
+        addButton(bar, "⚙ " + I18n.t(R.string.btn_settings), new View.OnClickListener() {
+            public void onClick(View v) { showSettings(); }
         });
         btnBlackout = addButton(bar, I18n.t(R.string.btn_blackout), new View.OnClickListener() {
             public void onClick(View v) { setBlackoutMode(!blackoutMode); }
@@ -1350,6 +1355,167 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         progressHandler.postDelayed(progressTick, 2000);
     }
 
+    /* 1.6.5 (Song): settings panel. About (version / official account / email)
+       moves in here from the standalone about popup, plus the new per-language
+       voice pickers (Chinese + English) that drive the TTS bridge's zhVoiceOverride
+       / enVoiceOverride. The full about.html remains reachable via a button. */
+    private void showSettings() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+
+        ScrollView scv = new ScrollView(this);
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        int gap = (int) (12 * getResources().getDisplayMetrics().density);
+        scv.addView(inner);
+
+        /* ---- About block ---- */
+        inner.addView(sectionTitle(I18n.t(R.string.settings_about_label)));
+        inner.addView(aboutLine(I18n.t(R.string.settings_version), versionLabel()));
+        /* WeChat official account with QR code image (packed in assets). */
+        LinearLayout gzh = new LinearLayout(this);
+        gzh.setOrientation(LinearLayout.HORIZONTAL);
+        gzh.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView gzhTxt = new TextView(this);
+        gzhTxt.setText(I18n.t(R.string.settings_gzh) + ": " + I18n.t(R.string.settings_gzh_name)
+                + "\n" + I18n.t(R.string.settings_gzh_hint));
+        gzhTxt.setPadding(0, 0, gap, 0);
+        gzhTxt.setTextSize(13f);
+        gzh.addView(gzhTxt, 0);
+        final ImageView qrc = new ImageView(this);
+        int qrSize = (int) (96 * getResources().getDisplayMetrics().density);
+        try {
+            int resId = getResources().getIdentifier("ghz_qrcode", "drawable", getPackageName());
+            if (resId != 0) qrc.setImageResource(resId);
+            else qrc.setImageURI(android.net.Uri.parse("file:///android_asset/ghz_qrcode.png"));
+        } catch (Throwable ignored) {}
+        qrc.setLayoutParams(new ViewGroup.LayoutParams(qrSize, qrSize));
+        gzh.addView(qrc, 1);
+        inner.addView(gzh);
+        inner.addView(aboutLine(I18n.t(R.string.settings_email), "boyaware@qq.com"));
+        /* Full about page still available. */
+        Button fullAbout = new Button(this);
+        fullAbout.setText(I18n.t(R.string.btn_about));
+        fullAbout.setAllCaps(false);
+        fullAbout.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showAbout(); }
+        });
+        inner.addView(fullAbout);
+
+        /* ---- Voice block (per-language pickers) ---- */
+        inner.addView(sectionTitle(I18n.t(R.string.settings_voice_label)));
+        TextView hint = new TextView(this);
+        hint.setText(I18n.t(R.string.settings_voice_hint));
+        hint.setTextSize(12f);
+        inner.addView(hint);
+        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_zh), "zh"));
+        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_en), "en"));
+
+        new AlertDialog.Builder(this)
+                .setTitle(I18n.t(R.string.settings_title))
+                .setView(scv)
+                .setPositiveButton(I18n.t(R.string.dlg_close), null)
+                .show();
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(15f);
+        t.setPadding(0, (int) (8 * getResources().getDisplayMetrics().density), 0,
+                (int) (4 * getResources().getDisplayMetrics().density));
+        t.setTextColor(0xFF6B5A2F);
+        return t;
+    }
+
+    private View aboutLine(String label, String value) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        TextView a = new TextView(this);
+        a.setText(label);
+        a.setPadding(0, (int) (2 * getResources().getDisplayMetrics().density),
+                (int) (8 * getResources().getDisplayMetrics().density), 0);
+        TextView b = new TextView(this);
+        b.setText(value);
+        l.addView(a, 0);
+        l.addView(b, 1);
+        return l;
+    }
+
+    /** A label + spinner row. The spinner is preloaded from AndroidTts.getVoices()
+        (filtered to the requested language) and from the saved per-language pick. */
+    private View voicePickerRow(String label, final String lang) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
+                (int) (8 * getResources().getDisplayMetrics().density), 0);
+        t.setTextSize(13f);
+        final Spinner sp = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, new String[] { I18n.t(R.string.settings_voice_auto) });
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(adapter);
+        sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                String chosen = (pos == 0) ? "" : String.valueOf(sp.getItemAtPosition(pos));
+                try {
+                    String js = "window.AndroidTts&&window.AndroidTts.setVoiceFor('" + lang + "','"
+                            + chosen.replace("\\", "\\\\").replace("'", "\\'") + "')";
+                    web.evaluateJavascript(js, null);
+                } catch (Throwable ignored) {}
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> p) {}
+        });
+        /* Fill the voice list + preselect the saved pick. getVoices returns a JSON
+           array of {name,lang}; filter to the requested language bucket. */
+        try {
+            web.evaluateJavascript(
+                "(function(){try{" +
+                "var v=(window.AndroidTts&&window.AndroidTts.getVoices)?" +
+                "window.AndroidTts.getVoices():[];if(typeof v==='string')v=JSON.parse(v);" +
+                "var list=[];for(var i=0;i<v.length;i++){var l=(v[i].lang||'');" +
+                "if('" + lang + "'==='zh'?(l.indexOf('zh')===0):(l.toLowerCase().indexOf('en')===0||l===''))" +
+                "list.push(v[i].name);}return list;}" +
+                "catch(e){return [];}})()",
+                new ValueCallback<String>() {
+                    public void onReceiveValue(String s) {
+                        try {
+                            org.json.JSONArray arr = new org.json.JSONArray(s == null ? "[]" : s);
+                            String[] items = new String[arr.length() + 1];
+                            items[0] = I18n.t(R.string.settings_voice_auto);
+                            for (int i = 0; i < arr.length(); i++) items[i + 1] = arr.getString(i);
+                            runOnUiThread(new Runnable() {
+                                public void run() {
+                                    ArrayAdapter<String> a2 = new ArrayAdapter<String>(
+                                            MainActivity.this, android.R.layout.simple_spinner_item, items);
+                                    a2.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                                    sp.setAdapter(a2);
+                                    /* Preselect the saved pick for this language by
+                                       reading the same SharedPreferences key the TTS
+                                       bridge persists (tts_voice_zh / tts_voice_en). */
+                                    try {
+                                        String saved = getSharedPreferences("tf_reader", MODE_PRIVATE)
+                                                .getString("tts_voice_" + lang, "");
+                                        int idx = 0;
+                                        for (int i = 0; i < items.length; i++) if (items[i].equals(saved)) idx = i;
+                                        sp.setSelection(idx);
+                                    } catch (Throwable ignored) {}
+                                }
+                            });
+                        } catch (Throwable ignored) {}
+                    }
+                });
+        } catch (Throwable ignored) {}
+        row.addView(t, 0);
+        row.addView(sp, 1);
+        return row;
+    }
+
     /* v1.3.0: the about page lives in assets/, so it works with no folder
        chosen and no network. External links go to the system, never into the
        reader's own WebView. */
@@ -1396,6 +1562,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     /** Runtime certificate fingerprint: lets a user check that the APK they
         installed is the one we signed (compare with the CI log / release page). */
+    private String versionLabel() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return "Boya Reader " + (v == null || v.isEmpty() ? "?" : v);
+        } catch (Throwable e) { return "Boya Reader ?"; }
+    }
+
     private String buildSignatureInfo() {
         String ver = "?";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
