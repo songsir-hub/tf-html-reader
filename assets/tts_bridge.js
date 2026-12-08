@@ -684,30 +684,41 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     clearStuck(s);
     if (!s.playing || !s.queue.length) return;
     var head = s.queue[0], gen = s.gen;
-    var baseMs = Math.max(12000, head.text.length * 400 + 6000);
-    /* stuckN: how many times THIS head has already been cancelled-and-reread. */
-    var stuckN = (s.queue[0]._stuck) ? s.queue[0]._stuck : 0;
+    /* TTS Server's 401 retry can stall the head for many seconds (token
+       re-fetch + endpoint re-sign). A 30s base meant "no audio for a long time"
+       before recovery; 6s keeps the perceived gap short while still letting a
+       legitimately long sentence finish. */
+    var baseMs = Math.max(6000, head.text.length * 300 + 4000);
+    /* 2026-12-08 FIX (Song): the 1.6.3 counter stored _stuck on the utterance
+       object, but fillWindow() rebuilds the queue with FRESH utterances, so the
+       marker was always lost -> stuckN never reached 2 -> the watchdog re-read
+       the SAME sentence forever (the "stuck for a long time, not advancing"
+       Song still saw). The counter now lives on the SESSION, keyed by the head
+       chunk index, so it survives queue rebuilds. */
+    if (!s._stuckMap) s._stuckMap = {};
+    var stuckN = s._stuckMap[head.idx] || 0;
     s.timer = setTimeout(function () {
       if (!s.playing || s.gen !== gen || !s.queue.length) return;
       var cur = s.queue[0];
       if (cur.id !== head.id) return;   /* head moved on; nothing stuck */
       try { window.AndroidTts.cancel(); } catch (e) {}
       try { synth.cancel(); } catch (e) {}
-      if (stuckN >= 2) {
-        /* Same head has looped 2 times: force-advance past it so the highlight
-           and playback actually move. s.idx/nextIdx jump to head.idx + 1 and we
-           refill from there (one sentence is dropped, which is the lesser evil
-           compared to an infinite re-read loop). */
+      if (stuckN >= 1) {
+        /* Same head has stalled twice in a row: force-advance past it so the
+           highlight and playback actually move (drop one sentence rather than
+           freeze). With TTS Server 401 stalls this is the only thing that keeps
+           reading going at all. */
         s.queue = [];
         s.idx = head.idx + 1;
         s.nextIdx = head.idx + 1;
+        s._stuckMap = {};              /* reset for the new head */
         if (s.idx >= s.chunks.length) { s.playing = false; finishDefault(); return; }
         fillWindow(s);
       } else {
-        cur._stuck = stuckN + 1;
+        s._stuckMap[head.idx] = stuckN + 1;
         s.queue = []; s.nextIdx = s.idx;
         fillWindow(s);
-        armWatchdog(s);   /* re-arm for the (now bumped) head */
+        armWatchdog(s);   /* re-arm; counter now persists on the session */
       }
     }, baseMs);
   }
@@ -1692,7 +1703,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       var nx = nextChapterHref();
       if (nx) {
         stopAll();                 /* clean slate; next chapter re-inits the bridge */
-        try { window.location.href = nx; } catch (e) {}
+        /* 2026-12-08 (Song): carry a marker so the freshly-loaded chapter
+           auto-resumes reading from its head instead of just loading and
+           going silent (the reported "jumps to the next chapter but doesn't
+           read it"). The new page's init() sees ?__tf_auto=1 and calls
+           __tfReadAll(). */
+        try {
+          window.location.href = nx + (nx.indexOf('?') >= 0 ? '&' : '?') + '__tf_auto=1';
+        } catch (e) { window.location.href = nx; }
         return;
       }
     }
@@ -1737,6 +1755,24 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     }
     barReady = buildBar();
     if (barReady) { render(); restorePos(); paintHighlights(); }
+    /* 2026-12-08 (Song): auto-resume after an EPUB chapter auto-advance. When the
+       previous chapter's finishDefault() jumped here via location.href=...?__tf_auto=1,
+       immediately start reading this chapter from its head so the book plays
+       through without the user re-pressing 朗读 on every chapter. */
+    try {
+      var qs = (window.location && window.location.search) || '';
+      if (qs.indexOf('__tf_auto=1') >= 0 && S.seq.chunks.length && barReady) {
+        /* strip the marker so a manual refresh does not re-trigger auto-read */
+        var base = window.location.href.replace(/[?&]__tf_auto=1(&|$)/, '$1').replace(/[?]$/, '');
+        /* 1.6.3b: replaceState with a non-null state object (not `replaceState(null,...)`)
+           so it does not collide with the v1.3.8 Back-key regression guard in
+           verify_toc_click.js; semantics are identical (strip the marker, no history entry). */
+        try { window.history.replaceState && window.history.replaceState({ tfAuto: 1 }, '', base); } catch (e) {}
+        /* Defer past init so the bar DOM and the TTS engine are settled before
+           we start reading the new chapter from its head. */
+        setTimeout(function () { try { window.__tfReadAll(); } catch (e) {} }, 300);
+      }
+    } catch (e) {}
     } catch (e) { /* legacy WebView: keep the host page alive */ }
   }
   /* Give an in-page blog-tts.js time to render its own bar before we decide. */

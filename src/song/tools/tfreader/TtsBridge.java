@@ -363,11 +363,19 @@ public class TtsBridge {
             }
         });
     }
-    /** True when no utterance is currently in the native queue (safe to let the
-        screen sleep). Used so a transient playing=false during a 401 retry does
-        not momentarily drop the keep-on flag. */
+    /* Timestamp of the last doSpeak(), so the keep-on latch only releases when
+       the engine has been quiet for a while (a TTS-Server 401 retry keeps the
+       watchdog re-reading, so "quiet" is a reliable "really stopped" signal). */
+    private volatile long lastSpeakAt = 0L;
+    /** True when no utterance is in the native queue AND we have not spoken in
+        the last 30s -- i.e. genuinely stopped, not mid-401-retry. A transient
+        playing=false during a 401 retry does NOT count as idle (live may be
+        empty for a beat while the next utterance is queued), so the latch holds
+        and the screen does not sleep mid-reading. */
     private boolean engineIdle() {
         try {
+            long quietMs = System.currentTimeMillis() - lastSpeakAt;
+            if (quietMs < 30000L) return false;   /* spoke recently -> not idle */
             synchronized (live) {
                 return live.isEmpty();
             }
@@ -447,6 +455,7 @@ public class TtsBridge {
                 appliedRate = r;
             }
             synchronized (live) { live.add(id); }
+            lastSpeakAt = System.currentTimeMillis();   /* keeps the screen-on latch alive */
             int res;
             if (LEGACY) {
                 /* speak(String,int,Bundle,String) is API 21+. API 19 must use the
