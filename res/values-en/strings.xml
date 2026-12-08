@@ -108,6 +108,7 @@
         <item>Dark gray</item>
     </string-array>
     <string name="btn_language">Language</string>
+    <string name="btn_exit">Exit</string>
     <string name="lang_dialog_title">App language</string>
     <string name="lang_follow_system">Follow system</string>
     <string name="lang_simplified">Simplified Chinese</string>

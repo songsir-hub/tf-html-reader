@@ -479,6 +479,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, I18n.t(R.string.btn_language), new View.OnClickListener() {
             public void onClick(View v) { showLanguageDialog(); }
         });
+        /* 2026-12-08 (Song): an explicit Exit button. The only exit path was the
+           system back key pressed 3x (backStage>=2 -> finish()), which users could
+           not discover ("似乎没有退出软件的选项"). finish() stops this activity;
+           it also stops any reading before closing so the TTS engine does not
+           keep playing in the background. */
+        addButton(bar, I18n.t(R.string.btn_exit), new View.OnClickListener() {
+            public void onClick(View v) {
+                try { stopReading(); } catch (Throwable ignored) {}
+                finish();
+            }
+        });
         /* v1.3.5: no in-app "返回" button -- it duplicated the system back
            key exactly. All navigation now goes through onBackPressed(). */
 

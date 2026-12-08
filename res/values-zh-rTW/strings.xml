@@ -108,6 +108,7 @@
         <item>深灰</item>
     </string-array>
     <string name="btn_language">語言</string>
+    <string name="btn_exit">退出</string>
     <string name="lang_dialog_title">介面語言</string>
     <string name="lang_follow_system">跟隨系統</string>
     <string name="lang_simplified">簡體中文</string>
