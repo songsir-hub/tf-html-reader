@@ -125,6 +125,10 @@
     <string name="settings_gzh_name">Songlang · Boya Xiaozhu</string>
     <string name="settings_gzh_hint">Search on WeChat to follow</string>
     <string name="settings_email">Email</string>
+    <string name="settings_author">Author</string>
+    <string name="settings_author_name">Songlang</string>
+    <string name="settings_site">Blog</string>
+    <string name="settings_gzh_copied">Account name copied — search it in WeChat</string>
     <string name="settings_version">Version</string>
     <string name="lang_dialog_title">App language</string>
     <string name="lang_follow_system">Follow system</string>
