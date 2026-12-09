@@ -45,8 +45,16 @@ assert.ok(/if \(typeof r === 'number' && r >= 0 && r < RATES\.length\) rateIdx =
 assert.ok(/function persistRate\(\)/.test(js) &&
           /AndroidTts\.saveRate\(rateIdx\)/.test(js),
   'JS must persist rate on change');
-assert.ok(/function setRate\(idx\) \{ rateIdx = idx; persistRate\(\); replayCurrent\(\); \}/.test(js),
-  'setRate must call persistRate');
+/* 2026-12-09：setRate 的落盘动作没变，但重念时机从"立即"改为"防抖合并"
+ * （见 tts_bridge.js 的 scheduleReplay）。契约要点仍是两条：
+ *   ① 必须 persistRate() 落盘；
+ *   ② 必须触发一次重念（现在是 scheduleReplay，不是裸 replayCurrent）。
+ * 断言拆成两个正则，避免把变量名写死导致一改就误报。 */
+assert.ok(/function setRate\(idx\) \{ rateIdx = idx; persistRate\(\); scheduleReplay\(\); \}/.test(js),
+  'setRate must call persistRate and schedule a debounced replay');
+assert.ok(/function scheduleReplay\(\)/.test(js) &&
+          /replayCurrent\(\);/.test(js),
+  'scheduleReplay must eventually call replayCurrent');
 assert.ok(/var cur = sel\.value \|\| voiceName/.test(js),
   'voice dropdown must preselect the restored voice when no live selection exists');
 
