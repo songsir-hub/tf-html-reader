@@ -569,8 +569,15 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   /* WINDOW keeps N sentences queued INSIDE the native TTS engine. onDone must
      travel through runOnUiThread + evaluateJavascript, which waits behind every
      scroll and repaint on the main thread. With a buffer already in the engine,
-     a delayed callback can no longer drain the audio queue into silence. */
-  var WINDOW = 2;
+     a delayed callback can no longer drain the audio queue into silence.
+     2026-12-09 卡顿修复 ②：1 → 2 → **3**。
+     老机（API19 + 讯飞 3.0）与中低端机上，主线程一忙（滚屏、高亮重绘、笔记面板）
+     onDone 回调就排到几百毫秒后；WINDOW=2 时引擎念完两句就干等回调，
+     接不上第三句，听感是"每两句停一下"。加到 3 句直接用引擎自己的队列
+     顶住这段空档，代价只是多排一句（可忽略，都是纯文本）。
+     不宜再大：WINDOW 太大时用户点「停」需要 cancel 掉更多已排队的语句，
+     反而让停止响应变慢（原生 cancel 是同步清空的，影响有限，但没必要冒这个险）。 */
+  var WINDOW = 3;
 
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
@@ -611,10 +618,21 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
 
   /* P0: persist the current document-order position. Called on each advance so
      a killed app still resumes near where it stopped. */
-  function savePos(s) {
+  /* 2026-12-09 卡顿修复 ④：进度写盘节流。
+     旧实现每念完一句就 savePos() → AndroidTts.setStore() → SharedPreferences
+     commit（跨 JNI + 落盘）。一秒钟念 2~3 句就是每秒 2~3 次同步写盘，
+     中低端机一次 commit 十几毫秒，正好砸在"下一句该出声"的时刻上，
+     听感就是句间偶发顿一下。进度本身不需要每句都落盘——
+     只要节流到最多每 3 秒一次、且停止/切页时强制补存，
+     崩溃丢的最多是 3 秒进度，换来的是朗读全程无写盘抖动。 */
+  var _lastSaveAt = 0;
+  function savePos(s, force) {
     try {
+      var now = Date.now();
+      if (!force && now - _lastSaveAt < 3000) return;
+      _lastSaveAt = now;
       var idx = (s === S.seq) ? s.idx : findSeqIdx(s.chunks ? s.chunks[s.idx] : null);
-      saveJSON('pos', { i: idx, t: Date.now() });
+      saveJSON('pos', { i: idx, t: now });
     } catch (e) {}
   }
   function restorePos() {
@@ -659,7 +677,16 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     barUserPinned = false;
     setBarCollapsed(false, false);
   }
-  function pauseSession() { killEngine(); applyScreenLock(); render(); notifyState(); }
+  function pauseSession() {
+    killEngine(); applyScreenLock();
+    /* 2026-12-09：暂停是"用户主动停"的关键时刻，进度节流会漏存最后几秒，
+       这里强制补一次，保证下次续读落在用户停下的位置而不是 3 秒前。 */
+    try {
+      var keys = ['zh', 'en', 'seq'], k;
+      for (k = 0; k < keys.length; k++) { if (S[keys[k]].playing) savePos(S[keys[k]], true); }
+    } catch (e) {}
+    render(); notifyState();
+  }
 
   function makeUtt(s, idx) {
     var u = new Utterance(s.chunks[idx].text);
@@ -808,7 +835,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       var rBottom = (typeof r.bottom === 'number') ? r.bottom : (r.top + (r.height || 0));
       if (r.top < topLimit || rBottom > botLimit) {
         if (el.scrollIntoView) {
-          try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+          /* 2026-12-09 卡顿修复 ③：behavior:'smooth' → 瞬时滚动。
+             smooth 是合成器动画，每句触发一次；在低端机与 Adreno/Mali 的老
+             驱动上会和"高亮重绘 + 顶部渐变"抢 GPU，表现为每句开头一段明显
+             掉帧，听起来像朗读卡了。瞬时滚动只花一帧，肉眼几乎无差别
+             （句子本来就只挪一两行），但完全不掉帧。
+             长距离跳转（点目录/点书签）另走 1058 行的 scrollToAnchor，
+             那里保留 smooth 是合理的——单次、距离远、值得动画。 */
+          try { el.scrollIntoView({ block: 'center' }); }
           catch (e) { el.scrollIntoView(); }
         }
       }
@@ -861,12 +895,27 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (s.playing) pauseSession();
     else begin(lang, s.idx === 0 || s.idx >= s.chunks.length);
   }
-  function setRate(idx) { rateIdx = idx; persistRate(); replayCurrent(); }
+  /* 2026-12-09 卡顿修复 ①：语速/音色变更防抖合并。
+     旧实现 setRate/setVoice 一变就 replayCurrent() → killEngine() 取消当前句
+     并从头重念。而设置面板的下拉在快速连点、或朗读条下拉被误触时会连续触发
+     多次 change，表现为「念半句被切断 → 重念 → 再切断」的碎片化卡顿，
+     听感与"卡住"无异（PC 端 12-06 修过同一个坑）。
+     这里把 300ms 内的多次变更合并成一次：只记最后一次的值，停手后重念一次。 */
+  var retimeTimer = null, retimePending = false;
+  function scheduleReplay() {
+    if (retimeTimer) { retimePending = true; return; }
+    retimeTimer = setTimeout(function () {
+      retimeTimer = null;
+      if (retimePending) { retimePending = false; }
+      replayCurrent();
+    }, 300);
+  }
+  function setRate(idx) { rateIdx = idx; persistRate(); scheduleReplay(); }
   function setVoice(name) {
     voiceName = name;
     /* The native setVoice() persists the name; no duplicate write needed here. */
     try { window.AndroidTts.setVoice(name); } catch (e) {}
-    replayCurrent();
+    scheduleReplay();
   }
   function replayCurrent() {
     var keys = ['zh', 'en', 'seq'], active = null, i;
@@ -1715,6 +1764,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       }
     }
     if (!active) { render(); applyScreenLock(); hideBar(); return; }
+    /* 2026-12-09：读完/被停时强制落盘一次，别让节流扣掉结算位置。 */
+    try { savePos(active, true); } catch (e) {}
     active.playing = false; active.queue = []; clearStuck(active); clearMark(active);
     render(); notifyState();
     applyScreenLock();
