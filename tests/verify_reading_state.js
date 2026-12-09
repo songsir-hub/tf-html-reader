@@ -84,8 +84,13 @@ assert.ok(/\.apply\(\)/.test(bridge), 'frequent position writes must not block o
 /* ---------- 4b. JS state layer ---------- */
 assert.ok(/function storeKey\(kind\) \{ return 'rd_' \+ kind \+ '_' \+ BOOK_KEY; \}/.test(js),
   'reading state must be scoped per book');
-assert.ok(/function savePos\(s\)/.test(js) && /savePos\(s\);/.test(js),
+/* 2026-12-09：savePos 增加了 force 参数（进度写盘节流，见 tts_bridge.js）。
+   契约：① 每句推进仍调用 savePos；② 存在 force 路径，供暂停/读完时强制落盘，
+   否则节流会吞掉最后几秒进度。 */
+assert.ok(/function savePos\(s, force\)/.test(js) && /savePos\(s\);/.test(js),
   'position must be saved as playback advances');
+assert.ok(/savePos\([a-zA-Z]+, true\)/.test(js),
+  'a forced save must exist for pause/finish so throttling cannot lose the tail');
 assert.ok(/restorePos\(\)/.test(js), 'position must be restored on load');
 assert.ok(/paintHighlights\(\)/.test(js), 'saved highlights must be repainted on load');
 assert.ok(/AndroidTts\.exportText/.test(js), 'export button must call the native bridge');
