@@ -205,13 +205,13 @@ public class TtsBridge {
 
     @JavascriptInterface
     public void setVoice(String name) {
+        /* 1.6.6: the reading-bar voice dropdown is a TEMPORARY override for the
+           current session only -- it must NOT clobber the per-language default
+           the user set in the settings panel. So setVoice writes memory state
+           only (no commit). The remembered default lives in setVoiceFor()
+           (KEY_VOICE_ZH / KEY_VOICE_EN) and survives restarts. doSpeak() applies
+           a temporary voiceOverride ahead of the per-language default. */
         voiceOverride = (name == null || name.length() == 0) ? null : name;
-        /* Persist synchronously: a voice pick is rare, so commit() costs nothing
-           and guarantees the choice survives an immediate app kill. */
-        try {
-            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .edit().putString(KEY_VOICE, voiceOverride == null ? "" : voiceOverride).commit();
-        } catch (Throwable ignored) {}
     }
 
     /** JS reads this once at startup to preselect the voice dropdown. Returns ""
@@ -219,8 +219,17 @@ public class TtsBridge {
     @JavascriptInterface
     public String getSavedVoice() {
         try {
-            return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .getString(KEY_VOICE, "");
+            SharedPreferences sp = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE);
+            String g = sp.getString(KEY_VOICE, "");
+            if (g != null && g.length() > 0) return g;
+            /* 1.6.6: the global temp voice is no longer persisted (setVoice is
+               memory-only), so preselect from the settings-panel default instead.
+               Chinese default wins when both are set; otherwise English. */
+            String zh = sp.getString(KEY_VOICE_ZH, "");
+            if (zh != null && zh.length() > 0) return zh;
+            String en = sp.getString(KEY_VOICE_EN, "");
+            if (en != null && en.length() > 0) return en;
+            return "";
         } catch (Throwable e) { return ""; }
     }
 
@@ -443,10 +452,18 @@ public class TtsBridge {
                settings panel (Chinese voice for Chinese sentences, English voice
                for English sentences). Empty = auto, so fall back to the legacy
                single global voiceOverride, then to engine auto-matching. */
+            /* 1.6.6: a TEMPORARY voice picked in the reading bar (voiceOverride,
+               memory-only, set by setVoice()) wins for the current session. When
+               the user has not picked a temporary voice this session, fall back
+               to the per-language default set in the settings panel
+               (setVoiceFor() -> zhVoiceOverride/enVoiceOverride, persisted), then
+               to engine auto-matching. */
             String langKey = (lang == null) ? "" : lang;
             boolean isZh = langKey.startsWith("zh");
             String perLang = isZh ? zhVoiceOverride : enVoiceOverride;
-            String override = (perLang != null && perLang.length() > 0) ? perLang : voiceOverride;
+            String override = (voiceOverride != null)
+                    ? voiceOverride
+                    : (perLang != null && perLang.length() > 0 ? perLang : null);
             Locale loc = parseLocale(lang);
             /* 2026-11-16 fix: the cache key must carry BOTH the voice AND the
                language. The old "V:" + override form was constant for a whole

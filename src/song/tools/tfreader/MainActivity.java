@@ -1372,29 +1372,71 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         int gap = (int) (12 * getResources().getDisplayMetrics().density);
         scv.addView(inner);
 
-        /* ---- About block ---- */
+        /* ---- Preferences block (first) ---- */
+        inner.addView(sectionTitle(I18n.t(R.string.settings_pref_label)));
+        /* Default voices: per-language pickers, persisted via TtsBridge.setVoiceFor.
+           The reading-bar dropdown still offers a temporary override; these set the
+           remembered default. */
+        TextView vhint = new TextView(this);
+        vhint.setText(I18n.t(R.string.settings_voice_hint));
+        vhint.setTextSize(12f);
+        inner.addView(vhint);
+        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_zh), "zh"));
+        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_en), "en"));
+        /* Background: reuse the existing theme picker dialog. */
+        inner.addView(prefRow(I18n.t(R.string.settings_bg_label), I18n.t(R.string.btn_background),
+                new Runnable() {
+                    public void run() { showThemeDialog(); }
+                }));
+        /* Font size: A+/A- are the toolbar buttons; offer a quick zoom stepper row. */
+        inner.addView(prefRow(I18n.t(R.string.settings_font_label),
+                I18n.t(R.string.status_zoom) + textZoom,
+                new Runnable() {
+                    public void run() { changeZoom(15); }
+                }));
+        /* Speed: persisted via AndroidTts.saveRate; applied at next TTS start. */
+        inner.addView(prefRow(I18n.t(R.string.settings_rate_label),
+                I18n.t(R.string.settings_rate_label),
+                new Runnable() {
+                    public void run() {
+                        /* Toggle through the six TTS rates (0.8..2.0) and persist. */
+                        try {
+                            web.evaluateJavascript(
+                                "(function(){try{" +
+                                "if(!window.AndroidTts||typeof window.AndroidTts.getSavedRate!=='function')return '0.8';" +
+                                "var cur=window.AndroidTts.getSavedRate();" +
+                                "var R=[0.8,1.0,1.25,1.5,1.75,2.0];var i=0;" +
+                                "if(typeof cur==='number'&&cur>=0&&cur<R.length)i=(cur+1)%R.length;" +
+                                "window.AndroidTts.saveRate(i);" +
+                                "try{window.AndroidTts.setRate&&window.AndroidTts.setRate(i);}catch(e){}" +
+                                "return R[i];}catch(e){return '0.8';}})()",
+                                new ValueCallback<String>() {
+                                    public void onReceiveValue(String s) {
+                                        try {
+                                            String val = (s == null || s.length() < 2) ? "0.8" : s.substring(1, s.length() - 1);
+                                            runOnUiThread(new Runnable() {
+                                                public void run() {
+                                                    try { toast(I18n.t(R.string.settings_rate_label) + " " + val + "x"); } catch (Throwable ignored) {}
+                                                }
+                                            });
+                                        } catch (Throwable ignored) {}
+                                    }
+                                });
+                        } catch (Throwable ignored) {}
+                    }
+                }));
+
+        /* ---- About block (second) ---- */
         inner.addView(sectionTitle(I18n.t(R.string.settings_about_label)));
         inner.addView(aboutLine(I18n.t(R.string.settings_version), versionLabel()));
-        /* WeChat official account with QR code image (packed in assets). */
-        LinearLayout gzh = new LinearLayout(this);
-        gzh.setOrientation(LinearLayout.HORIZONTAL);
-        gzh.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        /* WeChat official account: name + search hint as plain text (no QR image,
+           keeps the APK lean; users search "松朗-博雅小筑" in WeChat). */
         TextView gzhTxt = new TextView(this);
         gzhTxt.setText(I18n.t(R.string.settings_gzh) + ": " + I18n.t(R.string.settings_gzh_name)
-                + "\n" + I18n.t(R.string.settings_gzh_hint));
-        gzhTxt.setPadding(0, 0, gap, 0);
+                + "（" + I18n.t(R.string.settings_gzh_hint) + "）");
+        gzhTxt.setPadding(0, (int) (4 * getResources().getDisplayMetrics().density), 0, 0);
         gzhTxt.setTextSize(13f);
-        gzh.addView(gzhTxt, 0);
-        final ImageView qrc = new ImageView(this);
-        int qrSize = (int) (96 * getResources().getDisplayMetrics().density);
-        try {
-            int resId = getResources().getIdentifier("ghz_qrcode", "drawable", getPackageName());
-            if (resId != 0) qrc.setImageResource(resId);
-            else qrc.setImageURI(android.net.Uri.parse("file:///android_asset/ghz_qrcode.png"));
-        } catch (Throwable ignored) {}
-        qrc.setLayoutParams(new ViewGroup.LayoutParams(qrSize, qrSize));
-        gzh.addView(qrc, 1);
-        inner.addView(gzh);
+        inner.addView(gzhTxt);
         inner.addView(aboutLine(I18n.t(R.string.settings_email), "boyaware@qq.com"));
         /* Full about page still available. */
         Button fullAbout = new Button(this);
@@ -1404,15 +1446,6 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onClick(View v) { showAbout(); }
         });
         inner.addView(fullAbout);
-
-        /* ---- Voice block (per-language pickers) ---- */
-        inner.addView(sectionTitle(I18n.t(R.string.settings_voice_label)));
-        TextView hint = new TextView(this);
-        hint.setText(I18n.t(R.string.settings_voice_hint));
-        hint.setTextSize(12f);
-        inner.addView(hint);
-        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_zh), "zh"));
-        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_en), "en"));
 
         new AlertDialog.Builder(this)
                 .setTitle(I18n.t(R.string.settings_title))
@@ -1443,6 +1476,34 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         l.addView(a, 0);
         l.addView(b, 1);
         return l;
+    }
+
+    /** A label + tappable value row. Tapping runs the supplied action (e.g. open
+        the theme dialog, nudge font size, cycle the TTS rate). Used for the
+        background / font-size / speed preferences in the settings panel. */
+    private View prefRow(final String label, String value, final Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setClickable(true);
+        row.setFocusable(true);
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
+                (int) (8 * getResources().getDisplayMetrics().density), 0);
+        t.setTextSize(13f);
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextSize(13f);
+        val.setTextColor(0xFF6B5A2F);
+        row.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try { action.run(); } catch (Throwable ignored) {}
+            }
+        });
+        row.addView(t, 0);
+        row.addView(val, 1);
+        return row;
     }
 
     /** A label + spinner row. The spinner is preloaded from AndroidTts.getVoices()
@@ -1479,8 +1540,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 "(function(){try{" +
                 "var v=(window.AndroidTts&&window.AndroidTts.getVoices)?" +
                 "window.AndroidTts.getVoices():[];if(typeof v==='string')v=JSON.parse(v);" +
-                "var list=[];for(var i=0;i<v.length;i++){var l=(v[i].lang||'');" +
-                "if('" + lang + "'==='zh'?(l.indexOf('zh')===0):(l.toLowerCase().indexOf('en')===0||l===''))" +
+                "var list=[];for(var i=0;i<v.length;i++){var l=(v[i].lang||'').toLowerCase();" +
+                "if(l.indexOf('" + lang + "')>=0||l===''){list.push(v[i].name);}}" +
                 "list.push(v[i].name);}return list;}" +
                 "catch(e){return [];}})()",
                 new ValueCallback<String>() {
