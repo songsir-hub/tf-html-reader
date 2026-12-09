@@ -125,6 +125,10 @@
     <string name="settings_gzh_name">松朗-博雅小筑</string>
     <string name="settings_gzh_hint">微信搜索关注</string>
     <string name="settings_email">邮箱</string>
+    <string name="settings_author">作者</string>
+    <string name="settings_author_name">松朗</string>
+    <string name="settings_site">博客</string>
+    <string name="settings_gzh_copied">公众号名已复制，去微信搜索即可</string>
     <string name="settings_version">版本</string>
     <string name="lang_dialog_title">界面语言</string>
     <string name="lang_follow_system">跟随系统</string>
