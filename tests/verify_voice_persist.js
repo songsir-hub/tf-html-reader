@@ -22,8 +22,11 @@ assert.ok(/private static final String KEY_RATE = "tts_rate_idx"/.test(java),
   'rate key missing');
 assert.ok(/getString\(KEY_VOICE, ""\)/.test(java),
   'constructor must restore the saved voice');
-assert.ok(/@JavascriptInterface\s+public void setVoice\(String name\)[\s\S]{0,400}putString\(KEY_VOICE/.test(java),
-  'setVoice must persist the chosen name');
+assert.ok(/@JavascriptInterface\s+public void setVoiceFor\(String lang, String name\)[\s\S]{0,500}putString\((isZh \? KEY_VOICE_ZH : KEY_VOICE_EN)/.test(java),
+  'setVoiceFor must persist the per-language default voice (KEY_VOICE_ZH / KEY_VOICE_EN)');
+assert.ok(/@JavascriptInterface\s+public void setVoice\(String name\)/.test(java) &&
+          !/@JavascriptInterface\s+public void setVoice\(String name\)[\s\S]{0,200}putString\(KEY_VOICE/.test(java),
+  'setVoice is now a TEMPORARY session override (memory only, no KEY_VOICE commit); persistence moved to setVoiceFor');
 assert.ok(/@JavascriptInterface\s+public String getSavedVoice\(\)/.test(java),
   'getSavedVoice must be reachable from JS');
 assert.ok(/@JavascriptInterface\s+public void saveRate\(int idx\)/.test(java) &&
