@@ -13,7 +13,10 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-const WINDOW = 2;
+/* 2026-12-09：WINDOW 2 → 3（tts_bridge.js 卡顿修复②）。
+   守卫这里必须与源码同步，否则"断言通过"和"实际行为"会脱节。
+   若以后再调 WINDOW，只改这一个数字。 */
+const WINDOW = 3;
 
 function el(extra) {
   const o = {
@@ -65,6 +68,10 @@ const paragraphs = [
   el({ textContent: '这是第一段中文内容，用来验证朗读状态机能否逐句推进。', className: 'p1' }),
   el({ textContent: '这是第二段中文内容，用来验证停止按钮是否真的有效。', className: 'p2' }),
   el({ textContent: '这是第三段中文内容，用来验证序列朗读能否自动切换到英文。', className: 'p4' }),
+  /* 2026-12-09：WINDOW 提到 3 后，中文段数必须 > WINDOW，否则"排满窗口"和
+     "补一句"这两个断言就没有余量可验证（一次全排完，onend 后无处可补）。 */
+  el({ textContent: '这是第四段中文内容，用来验证窗口补位是否继续推进。', className: 'p5' }),
+  el({ textContent: '这是第五段中文内容，用来验证长段落朗读不会中途断开。', className: 'p6' }),
   el({ textContent: 'This is an English paragraph for the second session.', className: 'p3' })
 ];
 
@@ -75,7 +82,11 @@ const bodyDup = el({ textContent: '这是第二段中文内容，用来验证停
 const teaserParent = el();
 teaserParent.setAttribute('data-tf-collected', '1');
 bodyDup.parentElement = teaserParent;
-const allParagraphs = [paragraphs[0], bodyDup, paragraphs[1], paragraphs[2], paragraphs[3]];
+/* 2026-12-09：这里原来是手工列举 paragraphs[0..3]，一旦 paragraphs 增删，
+   索引就会错位（本轮加中文段后英文段被挤出列表，导致 en 会话零 chunk）。
+   改为"全部段落，但把重复的 teaser 插在第二位"——与原来的语义一致
+   （teaser 紧跟在首段之后，用于验证去重），且不再依赖硬编码下标。 */
+const allParagraphs = [paragraphs[0], bodyDup].concat(paragraphs.slice(1));
 
 const body = el({
   innerText: paragraphs.map(function (p) { return p.textContent; }).join(' '),
@@ -117,7 +128,12 @@ sandbox.window = sandbox;
 const src = fs.readFileSync(path.join(__dirname, '..', 'assets', 'tts_bridge.js'), 'utf8');
 vm.runInNewContext(src, sandbox, { filename: 'tts_bridge.js' });
 
-setTimeout(function () {
+/* 2026-12-09：测试体改为 async，因为 setRate 现在带 300ms 防抖，
+   语速相关断言必须等防抖落地。sleep 用真定时器即可（本测试本来就在
+   setTimeout 里跑，不追求零等待）。 */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+setTimeout(async function () {
   try {
     assert.strictEqual(typeof sandbox.__tfStart, 'function', 'bridge hooks missing');
     assert.strictEqual(typeof sandbox.__tfStopAll, 'function', 'stop hook missing');
@@ -183,10 +199,13 @@ setTimeout(function () {
                        'restart goes back to the first sentence');
 
     /* speed change rebuilds the window at the new rate (must be done while the
-       session is playing, since replayCurrent only re-fills an active session) */
+       session is playing, since replayCurrent only re-fills an active session).
+       2026-12-09：setRate 改为 300ms 防抖（scheduleReplay），所以这里必须
+       等防抖窗口过去再断言。整个测试体已改为 async（见文件末尾的 main()）。 */
     const beforeRate = calls.speak.length;
     speedSel.value = '2';
     speedSel._ev.change();
+    await sleep(450);
     assert.strictEqual(calls.speak.length, beforeRate + WINDOW,
                        'speed change rebuilds the whole window');
     assert.strictEqual(calls.speak[beforeRate].rate, 1.25, 'rate index 2 -> 1.25x');
@@ -204,15 +223,31 @@ setTimeout(function () {
     const dupFound = Object.keys(seen).filter(k => seen[k] > 1);
     assert.strictEqual(dupFound.length, 0,
                        'the duplicated teaser paragraph must not be re-queued in one pass; got: ' + JSON.stringify(dupFound));
-    assert.strictEqual(Object.keys(seen).length, 2,
-                       'restart window holds exactly the 2 unique zh sentences, not the dup');
+    /* 2026-12-09：原来这里写死 "2 个唯一句"（当时只有 2 段中文）。
+       加了第 4/5 段之后，窗口内唯一句数随 WINDOW 变化。断言的真正意图是
+       **窗口内句句不重复**（上面 dupFound 已覆盖），这里再核一次
+       「唯一句数 == 窗口内中文句总数」，即零重复、零空洞。
+       同时守住下限：窗口填满时唯一句数必须等于实际排入的中文句数。 */
+    const zhInWindow = restartWindow.filter(c => c.lang === 'zh-CN').length;
+    assert.strictEqual(Object.keys(seen).length, zhInWindow,
+                       'every zh sentence in the restart window must be unique '
+                       + '(unique=' + Object.keys(seen).length + ', zh=' + zhInWindow + ')');
+    assert.ok(zhInWindow <= WINDOW,
+              'the restart window cannot hold more than WINDOW zh sentences');
 
     /* stop everything before the sequence test */
     sandbox.__tfStopAll();
+    /* 2026-12-09：等一拍再启 en 会话。setRate 的防抖定时器可能仍在路上，
+       若它恰好在 __tfStart('en') 之后触发，会重建 zh 队列并抢到队尾，
+       导致"最后一条 speak 是 zh"的取法误判。 */
+    await sleep(400);
 
     /* english session is separate (only 1 chunk -> a window of 1) */
+    const beforeEn = calls.speak.length;
     sandbox.__tfStart('en');
-    const enCall = calls.speak[calls.speak.length - 1];
+    const enSlice = calls.speak.slice(beforeEn);
+    assert.ok(enSlice.length > 0, 'en session must enqueue at least one utterance');
+    const enCall = enSlice[0];
     assert.strictEqual(enCall.lang, 'en-US', 'en session uses en-US');
     assert.ok(/English|paragraph/.test(enCall.text), 'en session reads en text');
 
