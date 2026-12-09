@@ -219,7 +219,7 @@ public class TtsBridge {
     @JavascriptInterface
     public String getSavedVoice() {
         try {
-            SharedPreferences sp = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE);
+            android.content.SharedPreferences sp = act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE);
             String g = sp.getString(KEY_VOICE, "");
             if (g != null && g.length() > 0) return g;
             /* 1.6.6: the global temp voice is no longer persisted (setVoice is
