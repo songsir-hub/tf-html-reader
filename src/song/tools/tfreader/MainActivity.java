@@ -60,6 +60,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* v1.3.0: relative URL path of the last opened page, e.g. "book.epub/ch1.xhtml". */
     private static final String KEY_LAST = "last_file";
     private static final String KEY_LANG = "ui_lang";
+    /* 2026-12-09: 作者博客（博雅小筑）。设置面板「关于」区展示并可点击跳转，
+       与 PC 端设置面板里的作者链接保持同一地址。 */
+    private static final String SITE_URL = "https://songsir-hub.github.io/";
     /* v1.2.9: authority of the platform external-storage DocumentsProvider.
        Used only to give ACTION_OPEN_DOCUMENT_TREE a grantable starting folder. */
     private static final String EXT_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
@@ -143,6 +146,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private android.os.PowerManager.WakeLock playbackWakeLock;
     private int textZoom = 100;
     private int themeIdx = 0;
+    /* 2026-12-09：默认阅读背景索引。2 = 「豆绿 · 护眼绿」（见 res/values/strings.xml
+       的 theme_names / THEME_COLORS 下标）。改成别的档位只改这一个常量即可。 */
+    private static final int DEFAULT_THEME = 2;
     private String indexedInfo = I18n.t(R.string.status_no_dir);
     private String ttsState = "";
     private static final long BACK_WINDOW_MS = 10000L;
@@ -264,8 +270,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         }
 
         SharedPreferences sp = getSharedPreferences(PREF, MODE_PRIVATE);
-        themeIdx = sp.getInt(KEY_THEME, 0);
-        if (themeIdx < 0 || themeIdx >= themeNames().length) themeIdx = 0;
+        /* 2026-12-09：首次安装默认背景改为「豆绿 · 护眼绿」（索引 2）。
+           用户要求"背景默认豆绿"。只影响**首次安装**的默认值：老用户存过
+           KEY_THEME 就沿用自己选的那档，不会被强行改掉。
+           DEFAULT_THEME 与下方 fallback 两处必须同值，否则存了越界值时
+           会掉回米黄而不是豆绿。 */
+        themeIdx = sp.getInt(KEY_THEME, DEFAULT_THEME);
+        if (themeIdx < 0 || themeIdx >= themeNames().length) themeIdx = DEFAULT_THEME;
         updateStatus();
         String saved = sp.getString(KEY_TREE, null);
         final String lastPage = sp.getString(KEY_LAST, null);
@@ -384,7 +395,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFF7F4EE);
+        /* 2026-12-09：窗口底色改为跟随当前主题的 bg。
+           原来写死 0xFFF7F4EE（米白），默认背景改成豆绿后，页面加载完成前
+           会先闪一下米白再变色，观感很跳。这里取当前主题的第 0 个色值（bg）。
+           themeIdx=0（原样）或无自定义色时仍回落到原来的米白。 */
+        root.setBackgroundColor(rootBgColor());
 
         status = new TextView(this);
         status.setTextSize(13);
@@ -819,6 +834,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         getSharedPreferences(PREF, MODE_PRIVATE).edit().putInt(KEY_THEME, idx).commit();
         applyTheme();
         updateStatus();
+    }
+
+    /** 2026-12-09：窗口/根布局底色＝当前主题的 bg 色。主题未选（0=原样）
+        或无对应色表时回落到原米白 0xFFF7F4EE（与 v1.6.6 及之前一致）。 */
+    private int rootBgColor() {
+        try {
+            if (themeIdx > 0 && themeIdx < THEME_COLORS.length && THEME_COLORS[themeIdx] != null) {
+                return android.graphics.Color.parseColor(THEME_COLORS[themeIdx][0]);
+            }
+        } catch (Throwable ignored) {}
+        return 0xFFF7F4EE;
     }
 
     private void applyTheme() {
@@ -1394,48 +1420,116 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 new Runnable() {
                     public void run() { changeZoom(15); }
                 }));
-        /* Speed: persisted via AndroidTts.saveRate; applied at next TTS start. */
-        inner.addView(prefRow(I18n.t(R.string.settings_rate_label),
-                I18n.t(R.string.settings_rate_label),
-                new Runnable() {
-                    public void run() {
-                        /* Toggle through the six TTS rates (0.8..2.0) and persist. */
+        /* Speed: persisted via AndroidTts.saveRate; applied at next TTS start.
+           2026-12-09 改为下拉选择（用户反馈"点一下切一档，不知道当前是哪档、
+           想回到 1.0 还要点好几下"）。语义与原实现一致：AndroidTts.saveRate 存的是
+           档位**索引**（0..5），不是倍率值，这里照旧传索引。
+           索引表与 assets/tts_bridge.js 的 RATES 必须一致：
+             0:0.8× 1:1.0× 2:1.25× 3:1.5× 4:1.75× 5:2.0× */
+        final String[] RATE_TXT = { "0.8×", "1.0×", "1.25×", "1.5×", "1.75×", "2.0×" };
+        LinearLayout rateRow = new LinearLayout(this);
+        rateRow.setOrientation(LinearLayout.HORIZONTAL);
+        rateRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView rateLab = new TextView(this);
+        rateLab.setText(I18n.t(R.string.settings_rate_label));
+        rateLab.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
+                (int) (8 * getResources().getDisplayMetrics().density), 0);
+        rateLab.setTextSize(13f);
+        final Spinner rateSp = new Spinner(this);
+        ArrayAdapter<String> rateAd = new ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, RATE_TXT);
+        rateAd.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        rateSp.setAdapter(rateAd);
+        /* 先读回已存档位再挂监听，否则 setSelection 会触发一次 change，
+           把用户刚存的档位又写回去（无害但会多一次 JS 往返）。 */
+        final boolean[] rateReady = { false };
+        rateSp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                if (!rateReady[0]) return;
+                try {
+                    web.evaluateJavascript(
+                        "window.AndroidTts&&window.AndroidTts.saveRate(" + pos + ");" +
+                        "try{window.AndroidTts.setRate&&window.AndroidTts.setRate(" + pos + ");}catch(e){}",
+                        null);
+                    toast(I18n.t(R.string.settings_rate_label) + " " + RATE_TXT[pos]);
+                } catch (Throwable ignored) {}
+            }
+            public void onNothingSelected(android.widget.AdapterView<?> p) {}
+        });
+        rateRow.addView(rateLab, 0);
+        rateRow.addView(rateSp, 1);
+        inner.addView(rateRow);
+        try {
+            web.evaluateJavascript(
+                "(function(){try{return (window.AndroidTts&&typeof window.AndroidTts.getSavedRate==='function')" +
+                "?window.AndroidTts.getSavedRate():1;}catch(e){return 1;}})()",
+                new ValueCallback<String>() {
+                    public void onReceiveValue(String s) {
                         try {
-                            web.evaluateJavascript(
-                                "(function(){try{" +
-                                "if(!window.AndroidTts||typeof window.AndroidTts.getSavedRate!=='function')return '0.8';" +
-                                "var cur=window.AndroidTts.getSavedRate();" +
-                                "var R=[0.8,1.0,1.25,1.5,1.75,2.0];var i=0;" +
-                                "if(typeof cur==='number'&&cur>=0&&cur<R.length)i=(cur+1)%R.length;" +
-                                "window.AndroidTts.saveRate(i);" +
-                                "try{window.AndroidTts.setRate&&window.AndroidTts.setRate(i);}catch(e){}" +
-                                "return R[i];}catch(e){return '0.8';}})()",
-                                new ValueCallback<String>() {
-                                    public void onReceiveValue(String s) {
-                                        try {
-                                            String val = (s == null || s.length() < 2) ? "0.8" : s.substring(1, s.length() - 1);
-                                            runOnUiThread(new Runnable() {
-                                                public void run() {
-                                                    try { toast(I18n.t(R.string.settings_rate_label) + " " + val + "x"); } catch (Throwable ignored) {}
-                                                }
-                                            });
-                                        } catch (Throwable ignored) {}
-                                    }
-                                });
-                        } catch (Throwable ignored) {}
+                            String t2 = (s == null ? "" : s.trim());
+                            if (t2.length() >= 2 && t2.startsWith("\"")) t2 = t2.substring(1, t2.length() - 1);
+                            final int idx = (t2.length() == 0) ? 1
+                                    : Math.max(0, Math.min(RATE_TXT.length - 1, Integer.parseInt(t2)));
+                            runOnUiThread(new Runnable() {
+                                public void run() {
+                                    try {
+                                        rateSp.setSelection(idx);
+                                        rateReady[0] = true;   // 回填完成，此后用户改档才落库
+                                    } catch (Throwable ignored) {}
+                                }
+                            });
+                        } catch (Throwable e) { rateReady[0] = true; }
                     }
-                }));
+                });
+        } catch (Throwable e) { rateReady[0] = true; }
 
         /* ---- About block (second) ---- */
         inner.addView(sectionTitle(I18n.t(R.string.settings_about_label)));
         inner.addView(aboutLine(I18n.t(R.string.settings_version), versionLabel()));
+        inner.addView(aboutLine(I18n.t(R.string.settings_author), I18n.t(R.string.settings_author_name)));
+        /* 2026-12-09 新增：博雅小筑网址（可点，点开系统浏览器）。
+           用户要求"关于区加博雅小筑"，与 PC 端一致（PC 端是 <a href>）。
+           注意：这里是纯 Android 原生 TextView + Intent，不加载任何网页内容，
+           不影响"零联网"（只在用户主动点击时才打开外部浏览器）。 */
+        TextView siteLink = new TextView(this);
+        siteLink.setText(I18n.t(R.string.settings_site) + ": " + SITE_URL);
+        siteLink.setPadding(0, (int) (4 * getResources().getDisplayMetrics().density), 0, 0);
+        siteLink.setTextSize(13f);
+        siteLink.setTextColor(0xFF6B5A2F);
+        siteLink.setPaintFlags(siteLink.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
+        siteLink.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(SITE_URL));
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(it);
+                } catch (Throwable e) {
+                    // 没有浏览器 / 无网络：只提示，不崩
+                    try { toast(SITE_URL); } catch (Throwable ignored) {}
+                }
+            }
+        });
+        inner.addView(siteLink);
         /* WeChat official account: name + search hint as plain text (no QR image,
-           keeps the APK lean; users search "松朗-博雅小筑" in WeChat). */
+           keeps the APK lean; users search "松朗-博雅小筑" in WeChat).
+           2026-12-09：加"点击复制公众号名"，方便用户直接去微信粘贴搜索。 */
         TextView gzhTxt = new TextView(this);
         gzhTxt.setText(I18n.t(R.string.settings_gzh) + ": " + I18n.t(R.string.settings_gzh_name)
                 + "（" + I18n.t(R.string.settings_gzh_hint) + "）");
         gzhTxt.setPadding(0, (int) (4 * getResources().getDisplayMetrics().density), 0, 0);
         gzhTxt.setTextSize(13f);
+        gzhTxt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                            I18n.t(R.string.settings_gzh),
+                            I18n.t(R.string.settings_gzh_name)));
+                    toast(I18n.t(R.string.settings_gzh_copied));
+                } catch (Throwable ignored) {}
+            }
+        });
         inner.addView(gzhTxt);
         inner.addView(aboutLine(I18n.t(R.string.settings_email), "boyaware@qq.com"));
         /* Full about page still available. */
@@ -1534,15 +1628,21 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onNothingSelected(android.widget.AdapterView<?> p) {}
         });
         /* Fill the voice list + preselect the saved pick. getVoices returns a JSON
-           array of {name,lang}; filter to the requested language bucket. */
+           array of {name,lang}; filter to the requested language bucket.
+           2026-12-09 修复（用户报"设置里音色下拉是空的"）：旧代码在 for 循环
+           **之后**多写了一行 list.push(v[i].name)，此时 i===v.length，v[i] 为
+           undefined，抛 TypeError 被外层 catch 吞掉，直接返回 [] —— 音色下拉
+           永远是空的。删掉多余那行即可。另外语言过滤放宽为"排除对方语种"，
+           与 tts_bridge.js 的 populateVoiceSel 口径一致（lang 为空/带区域码的音色
+           不再被漏掉）。 */
         try {
             web.evaluateJavascript(
                 "(function(){try{" +
                 "var v=(window.AndroidTts&&window.AndroidTts.getVoices)?" +
                 "window.AndroidTts.getVoices():[];if(typeof v==='string')v=JSON.parse(v);" +
                 "var list=[];for(var i=0;i<v.length;i++){var l=(v[i].lang||'').toLowerCase();" +
-                "if(l.indexOf('" + lang + "')>=0||l===''){list.push(v[i].name);}}" +
-                "list.push(v[i].name);}return list;}" +
+                "if(l.indexOf('" + lang + "')===0||l===''){list.push(v[i].name);}}" +
+                "return list;}" +
                 "catch(e){return [];}})()",
                 new ValueCallback<String>() {
                     public void onReceiveValue(String s) {
