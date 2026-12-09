@@ -1,5 +1,31 @@
 # 更新日志 / Changelog
 
+## 1.6.7 (2026-12-09)
+
+**中文**
+
+- **修复设置面板音色下拉永远是空的**：给原生侧拼装音色列表的那段 JS 多写了一行循环外的 `list.push(v[i].name)`，`i` 已等于数组长度，取值抛异常被 catch 吞掉，直接返回空数组。删掉多余那行即恢复。
+- **语速改为下拉选择**：原来点一下切一档，看不出当前是哪档、想回到 1.0 还要点好几下。现在与音色一样是下拉框，六档直接选，选中即生效并记忆。
+- **关于区新增作者与博客**：显示作者「松朗」与博客地址，点击用系统浏览器打开；点公众号一行可复制公众号名，方便去微信粘贴搜索。
+- **默认阅读背景改为豆绿**：新装即为「豆绿 · 护眼绿」，窗口底色同步跟着主题走，不再先闪一下米白。老用户已选的背景不受影响。
+- **朗读卡顿专项修复四处**：
+  - 语速/音色变更合并为一次：原来一变就取消当前句重念，连续调整时句子被切断又重念，听起来像卡住；
+  - 引擎内排队句数由 2 提到 3：主线程忙时回调会迟到，两句排满就只能干等，表现为「每两句停一下」；
+  - 跟随滚动改为瞬时：原来的平滑滚动每句触发一次，低端机上和高亮重绘抢 GPU，掉帧明显；
+  - 进度写盘节流到每 3 秒一次：原来每念一句都同步写一次存储，正好砸在下一句该出声的时刻。暂停与读完时会强制补存，不丢位置。
+
+**English**
+
+- **Fixed the settings voice dropdown always being empty**: the native side's list-building JS had a stray `list.push(v[i].name)` outside the loop; `i` already equalled the array length, so it threw and the catch swallowed it, returning an empty array. Removing that line restores the list.
+- **Speed is now a dropdown**: it used to cycle one tier per tap, so you could not tell which tier was active and getting back to 1.0x took several taps. It now matches the voice picker: six tiers, pick one, applied and remembered immediately.
+- **Author and blog added to About**: shows the author "Songlang" and the blog address (opens in the system browser); tapping the official-account line copies the account name for pasting into WeChat search.
+- **Default reading background is now bean-green**: fresh installs start on the eye-friendly green theme, and the window backdrop follows the theme instead of flashing off-white first. Existing users keep whatever they chose.
+- **Four targeted stutter fixes for read-aloud**:
+  - speed/voice changes are coalesced into one: previously each change cancelled the current sentence and re-read it, so rapid adjustments chopped the audio apart;
+  - sentences queued inside the engine raised from 2 to 3: when the main thread is busy the callback arrives late, and a two-sentence buffer left the engine idle — heard as "a pause every two sentences";
+  - follow-scroll switched to instant: smooth scrolling fired once per sentence and competed with highlight repaints for GPU on low-end devices;
+  - progress writes throttled to once every 3 seconds: every finished sentence used to commit to storage synchronously, landing exactly when the next one should start. Pause and end-of-reading force a final save, so no position is lost.
+
 ## 1.6.2 (2026-12-06)
 
 **中文**
