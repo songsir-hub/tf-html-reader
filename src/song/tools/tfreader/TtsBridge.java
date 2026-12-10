@@ -480,29 +480,50 @@ public class TtsBridge {
                (new session, new voice, or a language switch). */
             if (!cfgKey.equals(appliedCfg)) {
                 /* Establish the language first and UNCONDITIONALLY. A Voice carries
-                   its own locale; applying it afterwards would undo this, so only
-                   a voice matching the current paragraph's language is applied. */
+                   its own locale; applying it afterwards can undo this. The voice
+                   block below therefore only applies a voice that is not known to
+                   be of a different language — see the graded rules there. */
                 try { tts.setLanguage(loc); }
                 catch (Throwable t) {
                     try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
                     catch (Throwable ignored) {}
                 }
+                /* 2026-12-10 (Song): 用户报「联网的英文音色不可选，英文念成中文腔」。
+                   根因是 11-16 那次修复设的规则——「音色的 locale 必须和句子语种一致，
+                   否则不套用」——假定了音色的 locale 声明可信。但 TTS Server 转发微软
+                   神经语音时，英文音色常被报成 zh-CN 或空 locale，于是被这条规则拦在
+                   英文句子之外，回落到系统中文引擎，反而又变回中文腔。
+
+                   同一症状修过一次却换个引擎就复发，是因为判据依赖上游"诚实上报"。
+                   现改为**分级降级**，不再用单一判据一票否决：
+                     ① locale 明确一致                —— 最可信，直接用
+                     ② locale 未声明（空/无）         —— 用户既然在设置里显式选中了它，
+                        就认这个选择；引擎自己会按 setLanguage 的结果合成
+                     ③ locale 明确不一致              —— 不套用（11-16 的教训：中文音色
+                        念英文会把字母逐个拼读），交给引擎按 setLanguage 自行匹配
+                   即：只在「明确说了是别的语言」时才否决，不再因为「没说清楚」就丢弃。
+                   这既保住 11-16 的成果，又不再误杀 locale 报错的英文音色。 */
                 if (!LEGACY && override != null && ready) {
                     try {
                         Set<Voice> vs = tts.getVoices();
                         if (vs != null) {
+                            Voice pick = null;        /* ① locale 明确一致 */
+                            Voice undeclared = null;  /* ② locale 为空，认用户的选择 */
                             for (Voice v : vs) {
                                 if (!override.equals(v.getName())) continue;
                                 Locale vl = v.getLocale();
-                                /* Engines that report no locale keep the old
-                                   behaviour (the user's pick is honoured). A
-                                   zh voice on an en sentence is exactly the
-                                   case that produced spelled-out letters. */
-                                if (vl != null && !vl.getLanguage().isEmpty() &&
-                                        !vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) continue;
-                                tts.setVoice(v);
-                                break;
+                                boolean localeEmpty = (vl == null || vl.getLanguage() == null
+                                        || vl.getLanguage().isEmpty());
+                                if (localeEmpty) {
+                                    undeclared = v;
+                                } else if (vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
+                                    pick = v;
+                                }
+                                /* locale 明确是别的语言：两个变量都不设，等于否决（③）。 */
+                                break;   /* 同名音色只有一个，找到即止 */
                             }
+                            if (pick != null) tts.setVoice(pick);
+                            else if (undeclared != null) tts.setVoice(undeclared);
                         }
                     } catch (Throwable ignored) {
                     }
