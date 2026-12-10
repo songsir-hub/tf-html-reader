@@ -1241,7 +1241,18 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
 
   /* (Re)build the voice <select> from a real voice list. Empty list => only the
-     "Auto" option, so the user never sees a fake, unapplicable choice. */
+     "Auto" option, so the user never sees a fake, unapplicable choice.
+
+     2026-12-10 (Song): 用户报「联网的英文音色不可选」。旧版按 v.lang 以 zh/en
+     开头分组，TTS Server 转发的微软神经英文音色常被报成 zh-CN 或空 lang，
+     于是落进中文组——英文组一个都没有，用户自然选不到。
+     现改为：**locale 说了算，但没说清的不硬塞进中文组**。
+       · lang 以 zh 开头                         → 中文组
+       · lang 以 en 开头                         → 英文组
+       · lang 为空，或名字带微软音色的英文标记     → 英文组（宁可多给，不让人选不到）
+       · 其余                                    → 其他组（含明确是日/韩/俄等的）
+     分组只影响下拉里列在哪，能不能真正念出来由原生侧的语种匹配把关。 */
+  var EN_NAME_HINT = /(english|英文|-en-|\(en\)|en-us|en_us|en-gb|_en_)/i;
   function populateVoiceSel(voices) {
     var sel = document.getElementById('__tf_voice');
     if (!sel) return;
@@ -1253,6 +1264,11 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       if (!nm) continue;
       if (vl.indexOf('zh') === 0) zh.push(nm);
       else if (vl.indexOf('en') === 0) en.push(nm);
+      else if (!vl) {
+        /* locale 没报：名字像英文就进英文组，否则不进中文组（中文组只收确定的中文） */
+        if (EN_NAME_HINT.test(nm)) en.push(nm);
+        else other.push(nm);
+      }
       else other.push(nm);
     }
     /* Preferred order: whatever is currently selected, else the voice restored
