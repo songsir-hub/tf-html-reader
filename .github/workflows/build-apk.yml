@@ -62,6 +62,9 @@ jobs:
       - name: Bilingual tap + document-order reading (behavioural)
         run: node tests/verify_bilingual_tap.js
 
+      - name: Voice/language fallback (2026-12-10 neural English voice fix)
+        run: python3 tests/verify_voice_lang_fallback.py src/song/tools/tfreader/TtsBridge.java assets/tts_bridge.js
+
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
