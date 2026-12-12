@@ -198,6 +198,15 @@ setTimeout(async function () {
     assert.strictEqual(calls.speak[afterStop].text, calls.speak[0].text,
                        'restart goes back to the first sentence');
 
+    /* 2026-12-12 Song: "点了不出声但正文一直往下滚"回归守卫。
+       合成失败/被 cancel（type='error'）不得推进进度、不得 top-up 下一句，
+       否则引擎没出声、高亮和滚动却一路狂奔。error 应交由 watchdog 处理。 */
+    const errHeadId = calls.speak[afterStop].id;
+    const beforeErr = calls.speak.length;
+    sandbox.__ttsEvent(errHeadId, 'error', 'synthesis-failed');
+    assert.strictEqual(calls.speak.length, beforeErr,
+                       'onError must NOT advance the queue (no silent scrolling)');
+
     /* speed change rebuilds the window at the new rate (must be done while the
        session is playing, since replayCurrent only re-fills an active session).
        2026-12-09：setRate 改为 300ms 防抖（scheduleReplay），所以这里必须
