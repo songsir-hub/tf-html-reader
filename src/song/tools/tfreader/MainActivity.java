@@ -1447,9 +1447,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         rateLab.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
         rateLab.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner rateSp = new Spinner(this);
-        ArrayAdapter<String> rateAd = new ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, RATE_TXT);
-        rateAd.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> rateAd = smallSpinnerAdapter(RATE_TXT);
         rateSp.setAdapter(rateAd);
         /* 先读回已存档位再挂监听，否则 setSelection 会触发一次 change，
            把用户刚存的档位又写回去（无害但会多一次 JS 往返）。 */
@@ -1607,6 +1605,32 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /** A label + tappable value row. Tapping runs the supplied action (e.g. open
         the theme dialog, nudge font size, cycle the TTS rate). Used for the
         background / font-size / speed preferences in the settings panel. */
+    /* 2026-12-12 Song: 设置面板三个下拉框（中文音色/英文音色/语速）字号与 13sp 的 label 统一。
+       系统 simple_spinner_item 默认 14-16sp，导致"可选部分"比左侧大一号且基线错开。
+       这里用纯代码生成 13sp 的 TextView（不新增 layout 资源，降低 aapt 编译风险），
+       getView/getDropDownView 都走它，收起态与展开态字号一致。 */
+    private ArrayAdapter<String> smallSpinnerAdapter(final String[] items) {
+        return new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            private TextView mk(int position) {
+                TextView v = new TextView(MainActivity.this);
+                v.setText(items[position]);
+                v.setTextSize(13f);
+                v.setTextColor(0xFF3A3226);
+                v.setPadding((int) (6 * getResources().getDisplayMetrics().density),
+                        (int) (4 * getResources().getDisplayMetrics().density),
+                        (int) (6 * getResources().getDisplayMetrics().density),
+                        (int) (4 * getResources().getDisplayMetrics().density));
+                return v;
+            }
+            @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                return mk(position);
+            }
+            @Override public View getDropDownView(int position, View convertView, android.view.ViewGroup parent) {
+                return mk(position);
+            }
+        };
+    }
+
     private View prefRow(final String label, String value, final Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1653,9 +1677,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         t.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
         t.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner sp = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
-                this, android.R.layout.simple_spinner_item, new String[] { I18n.t(R.string.settings_voice_auto) });
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> adapter = smallSpinnerAdapter(
+                new String[] { I18n.t(R.string.settings_voice_auto) });
         sp.setAdapter(adapter);
         sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
@@ -1703,9 +1726,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                             for (int i = 0; i < arr.length(); i++) items[i + 1] = arr.getString(i);
                             runOnUiThread(new Runnable() {
                                 public void run() {
-                                    ArrayAdapter<String> a2 = new ArrayAdapter<String>(
-                                            MainActivity.this, android.R.layout.simple_spinner_item, items);
-                                    a2.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                                    ArrayAdapter<String> a2 = smallSpinnerAdapter(items);
                                     sp.setAdapter(a2);
                                     /* Preselect the saved pick for this language by
                                        reading the same SharedPreferences key the TTS
