@@ -89,7 +89,7 @@ def inspect(path: str) -> dict:
     ts = uses.get('targetSdkVersion')
     if vc == 25 and ms == 19:
         kind = 'LEGACY(老机4.4)'
-    elif vc in (28, 29, 30, 31, 32) and ms == 24:
+    elif vc in (28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38) and ms == 24:
         kind = 'MAIN(新机7+)'
     else:
         kind = 'UNKNOWN/其他版本'
