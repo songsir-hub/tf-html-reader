@@ -1447,6 +1447,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         rateLab.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
         rateLab.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner rateSp = new Spinner(this);
+        rateSp.setMinimumWidth(0);
         ArrayAdapter<String> rateAd = smallSpinnerAdapter(RATE_TXT);
         rateSp.setAdapter(rateAd);
         /* 先读回已存档位再挂监听，否则 setSelection 会触发一次 change，
@@ -1466,7 +1467,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onNothingSelected(android.widget.AdapterView<?> p) {}
         });
         rateRow.addView(rateLab, 0);
-        rateRow.addView(rateSp, 1);
+        /* 2026-12-12 Song: 同音色行——WRAP_CONTENT，三角紧跟档位文字。 */
+        rateRow.addView(rateSp, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         inner.addView(rateRow);
         try {
             web.evaluateJavascript(
@@ -1616,6 +1619,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 v.setText(items[position]);
                 v.setTextSize(13f);
                 v.setTextColor(0xFF3A3226);
+                /* 2026-12-12 Song: 音色名可能很长（"Microsoft Xiaoxiao Online
+                   (Natural) - Chinese (Mainland)"），不截断会把 Spinner 撑到整行宽，
+                   三角被顶到最右边、与文字隔着一大片空白。这里限宽 + 尾部省略号，
+                   换行也关掉，保证"名字…▾"紧凑挨在一起。 */
+                v.setSingleLine(true);
+                v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                v.setMaxWidth((int) (150 * getResources().getDisplayMetrics().density));
                 v.setPadding((int) (6 * getResources().getDisplayMetrics().density),
                         (int) (4 * getResources().getDisplayMetrics().density),
                         (int) (6 * getResources().getDisplayMetrics().density),
@@ -1677,6 +1687,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         t.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
         t.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner sp = new Spinner(this);
+        /* 系统 Spinner 默认最小宽 64dp 左右，会让"自动"这种短词也留白；
+           清掉后三角紧贴文字。 */
+        sp.setMinimumWidth(0);
         ArrayAdapter<String> adapter = smallSpinnerAdapter(
                 new String[] { I18n.t(R.string.settings_voice_auto) });
         sp.setAdapter(adapter);
@@ -1745,7 +1758,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 });
         } catch (Throwable ignored) {}
         row.addView(t, 0);
-        row.addView(sp, 1);
+        /* 2026-12-12 Song: Spinner 收起态必须"包住文字 + 紧随其后的三角"，
+           不能吃满整行剩余宽度（那样三角就飘到最右边，与音色名之间空一大片）。
+           LinearLayout 横向排列时子 View 默认 width=WRAP_CONTENT 会铺满剩余空间，
+           这里显式给 WRAP_CONTENT 的 LayoutParams 并清掉系统最小宽度。 */
+        row.addView(sp, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
     }
 
