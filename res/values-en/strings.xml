@@ -120,10 +120,14 @@
     <string name="settings_voice_zh">Chinese voice</string>
     <string name="settings_voice_en">English voice</string>
     <string name="settings_voice_auto">Auto</string>
-    <string name="settings_voice_hint">Pick a default voice per language: Chinese paragraphs use the Chinese voice, English ones the English voice (needs an engine with those voices, e.g. Microsoft neural voices via TTS Server). The voice dropdown in the reading bar overrides temporarily without changing this default.</string>
+    <string name="settings_voice_hint">Pick a default voice per language: Chinese paragraphs use the Chinese voice, English ones the English voice (needs an engine with those voices, e.g. Microsoft neural voices via TTS Server).</string>
+    <string name="settings_offline_only">Offline voices only</string>
+    <string name="settings_offline_only_on">On</string>
+    <string name="settings_offline_only_off">Off</string>
+    <string name="settings_offline_only_hint">When on, the voice list shows only voices built into an on-device engine (such as iFlytek offline HD voices) and hides voices from online services like TTS Server. Reading works with the network disconnected and your text never leaves the phone.</string>
     <string name="settings_gzh">WeChat</string>
     <string name="settings_gzh_name">Songlang · Boya Xiaozhu</string>
-    <string name="settings_gzh_hint">Search on WeChat to follow</string>
+    <string name="settings_gzh_hint">Tap or search on WeChat</string>
     <string name="settings_email">Email</string>
     <string name="settings_author">Author</string>
     <string name="settings_author_name">Songlang</string>
