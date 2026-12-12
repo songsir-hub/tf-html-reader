@@ -200,9 +200,11 @@ public class TtsBridge {
                        判断"是否桥接引擎"用包名白名单：已知的联网桥接器拉黑，
                        其余一律视为本机引擎（宁可多列，不误伤用户真能用的音色）。 */
                     boolean offlineOnly = isOfflineOnly();
-                    boolean localEngine = !offlineOnly || isLocalEngine();
+                    /* 2026-12-12 修复 12-10 遗留编译错误：旧代码调用 isLocalEngine()，
+                       但该方法已重构为 isLocalVoice(Voice)，调用点没跟着改，javac 报 cannot find symbol。
+                       语义不变：离线模式关→全列；开→只列本机引擎的 voice（逐个判断）。 */
                     for (Voice v : vs) {
-                        if (!localEngine) continue;
+                        if (offlineOnly && !isLocalVoice(v)) continue;
                         JSONObject o = new JSONObject();
                         o.put("name", v.getName());
                         o.put("lang", v.getLocale() == null ? "" : v.getLocale().toString());
