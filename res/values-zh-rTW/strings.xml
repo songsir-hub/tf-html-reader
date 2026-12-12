@@ -120,7 +120,7 @@
     <string name="settings_voice_zh">中文音色</string>
     <string name="settings_voice_en">英文音色</string>
     <string name="settings_voice_auto">自動</string>
-    <string name="settings_voice_hint">中英各設一個默認音色：中文段落用中音色，英文段落用英音色（需系統裝有對應語種的語音引擎，如 TTS Server 的微軟神經音色）。</string>
+    <string name="settings_voice_hint">中英各設一個默認音色：中文段落用中音色，英文段落用英音色（需系統裝有對應語種的語音引擎，如 TTS Server 的微軟神經音色）。神經音色由雲端合成，每句需聯網傳輸，點朗讀後會停頓一兩秒才出聲，屬正常，請稍候。</string>
     <string name="settings_offline_only">僅用離線音色</string>
     <string name="settings_offline_only_on">開</string>
     <string name="settings_offline_only_off">關</string>
