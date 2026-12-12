@@ -63,6 +63,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* 2026-12-09: 作者博客（博雅小筑）。设置面板「关于」区展示并可点击跳转，
        与 PC 端设置面板里的作者链接保持同一地址。 */
     private static final String SITE_URL = "https://songsir-hub.github.io/";
+    /* 2026-12-12 Song: 公众号主页（松朗·博雅小筑），与 PC 版「关于」一致。
+       profile_ext + #wechat_redirect 是微信标准拉起格式；装了微信的系统会拉起微信显示公众号主页，
+       没装则落浏览器提示页。长按仍可复制名字作为兜底。 */
+    private static final String GZH_URL = "https://mp.weixin.qq.com/mp/profile_ext?action=home&__biz=MzY4MjA4OTI0MA==&scene=124#wechat_redirect";
     /* v1.2.9: authority of the platform external-storage DocumentsProvider.
        Used only to give ACTION_OPEN_DOCUMENT_TREE a grantable starting folder. */
     private static final String EXT_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
@@ -1410,7 +1414,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_zh), "zh"));
         inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_en), "en"));
         /* Background: reuse the existing theme picker dialog. */
-        inner.addView(prefRow(I18n.t(R.string.settings_bg_label), I18n.t(R.string.btn_background),
+        /* 2026-12-12 Song: value 从按钮文字「背景」改为当前背景短名（如「豆绿」），
+           点整行仍弹主题选择器。 */
+        inner.addView(prefRow(I18n.t(R.string.settings_bg_label),
+                themeShort()[themeIdx],
                 new Runnable() {
                     public void run() { showThemeDialog(); }
                 }));
@@ -1435,6 +1442,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         rateLab.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
                 (int) (8 * getResources().getDisplayMetrics().density), 0);
         rateLab.setTextSize(13f);
+        /* 2026-12-12 Song: 与音色两行同宽（76dp），三个下拉框左边缘/三角齐平。 */
+        rateLab.setMinWidth((int) (76 * getResources().getDisplayMetrics().density));
+        rateLab.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
+        rateLab.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner rateSp = new Spinner(this);
         ArrayAdapter<String> rateAd = new ArrayAdapter<String>(
                 this, android.R.layout.simple_spinner_item, RATE_TXT);
@@ -1520,6 +1531,26 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         gzhTxt.setTextSize(13f);
         gzhTxt.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
+                /* 2026-12-12 Song: 点击拉起微信显示公众号主页（没装微信则落浏览器）。
+                   复制名字改到长按，作为拉起失败时的兜底。 */
+                try {
+                    Intent it = new Intent(Intent.ACTION_VIEW, Uri.parse(GZH_URL));
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(it);
+                } catch (Throwable e) {
+                    try {
+                        android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText(
+                                I18n.t(R.string.settings_gzh),
+                                I18n.t(R.string.settings_gzh_name)));
+                        toast(I18n.t(R.string.settings_gzh_copied));
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+        gzhTxt.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
                 try {
                     android.content.ClipboardManager cm =
                             (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -1528,6 +1559,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                             I18n.t(R.string.settings_gzh_name)));
                     toast(I18n.t(R.string.settings_gzh_copied));
                 } catch (Throwable ignored) {}
+                return true;
             }
         });
         inner.addView(gzhTxt);
@@ -1586,6 +1618,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         t.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
                 (int) (8 * getResources().getDisplayMetrics().density), 0);
         t.setTextSize(13f);
+        /* 2026-12-12 Song: 与音色/语速行同宽（76dp），五行 value 起始位置齐平。 */
+        t.setMinWidth((int) (76 * getResources().getDisplayMetrics().density));
+        t.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
+        t.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         TextView val = new TextView(this);
         val.setText(value);
         val.setTextSize(13f);
@@ -1611,6 +1647,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         t.setPadding(0, (int) (6 * getResources().getDisplayMetrics().density),
                 (int) (8 * getResources().getDisplayMetrics().density), 0);
         t.setTextSize(13f);
+        /* 2026-12-12 Song: label 固定宽度，让本行的 spinner 与语速行的 spinner 左边缘对齐，
+           下拉三角上下齐平（此前三行 label 长短不一，三角错位）。 */
+        t.setMinWidth((int) (76 * getResources().getDisplayMetrics().density));
+        t.setMaxWidth((int) (76 * getResources().getDisplayMetrics().density));
+        t.setWidth((int) (76 * getResources().getDisplayMetrics().density));
         final Spinner sp = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(
                 this, android.R.layout.simple_spinner_item, new String[] { I18n.t(R.string.settings_voice_auto) });
@@ -1640,8 +1681,17 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 "(function(){try{" +
                 "var v=(window.AndroidTts&&window.AndroidTts.getVoices)?" +
                 "window.AndroidTts.getVoices():[];if(typeof v==='string')v=JSON.parse(v);" +
-                "var list=[];for(var i=0;i<v.length;i++){var l=(v[i].lang||'').toLowerCase();" +
-                "if(l.indexOf('" + lang + "')===0||l===''){list.push(v[i].name);}}" +
+                /* 2026-12-12 (Song): 与 tts_bridge.js populateVoiceSel 口径统一——
+                   旧的"只认 lang 前缀"会把 TTS Server 报成 zh-CN/空的微软英文音色挡在英文行外。
+                   改为分级：lang 明确一致→用；lang 空→认名字标记（英文组放行，中文组只收确定的）；
+                   lang 明确是别的语种→不套用。 */
+                "var hint=/(english|英文|-en-|\\(en\\)|en-us|en_us|en-gb|_en_)/i;" +
+                "var list=[];for(var i=0;i<v.length;i++){" +
+                "var l=(v[i].lang||'').toLowerCase();var nm=v[i].name||'';if(!nm)continue;" +
+                "var want='" + lang + "';" +
+                "if(l.indexOf(want)===0){list.push(nm);}" +
+                "else if(l===''){if(want==='en'?hint.test(nm):!(/(english|英文|en-us|_en_)/i).test(nm))list.push(nm);}" +
+                "}" +
                 "return list;}" +
                 "catch(e){return [];}})()",
                 new ValueCallback<String>() {
