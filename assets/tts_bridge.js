@@ -874,7 +874,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
   /* Only the head advances. killEngine() empties the queue, so a late callback
      from a cancelled utterance can never match and resurrect playback. */
-  function route(id) {
+  function route(id, type) {
+    /* 2026-12-12 Song: "点了不出声但正文一直往下滚"的真凶——
+       __ttsEvent 对 end 和 error 都调 route，而旧 route 不看 type，
+       于是合成失败/被 cancel(interrupted) 也走"shift + idx前进 + markNow 滚动"，
+       引擎没出声、进度和滚动却一路狂奔。修法：只有 'end'（真的念完）才推进；
+       'error' 不推进不滚动，交给 armWatchdog 的 _stuckMap 处理（重读一次再跳句），
+       这样既不会空滚，也不会卡死。 */
+    if (type === 'error') return;
     var keys = ['zh', 'en', 'seq'];
     for (var i = 0; i < keys.length; i++) {
       var s = S[keys[i]];
