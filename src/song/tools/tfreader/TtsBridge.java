@@ -188,7 +188,21 @@ public class TtsBridge {
             if (ready && tts != null) {
                 Set<Voice> vs = tts.getVoices();
                 if (vs != null) {
+                    /* 2026-12-10: 「仅用离线音色」开关。
+                       难点在于 Voice 对象**没有可靠的"是否联网"字段**——
+                       getFeatures() 不含这项，isNetworkConnectionRequired()
+                       在多数引擎上不可信（TTS Server 报 false 却要联网）。
+                       所以不去识别"哪个音色联网"，而是换一个判据：
+                         · 先问系统：当前默认 TTS 引擎是哪个包
+                         · 若该引擎是 TTS Server 这类**外挂桥接引擎**，它的音色
+                           全部来自远端，开启离线模式时一律不列
+                         · 讯飞等**本机引擎**的音色照常列出
+                       判断"是否桥接引擎"用包名白名单：已知的联网桥接器拉黑，
+                       其余一律视为本机引擎（宁可多列，不误伤用户真能用的音色）。 */
+                    boolean offlineOnly = isOfflineOnly();
+                    boolean localEngine = !offlineOnly || isLocalEngine();
                     for (Voice v : vs) {
+                        if (!localEngine) continue;
                         JSONObject o = new JSONObject();
                         o.put("name", v.getName());
                         o.put("lang", v.getLocale() == null ? "" : v.getLocale().toString());
@@ -201,6 +215,65 @@ public class TtsBridge {
         } catch (Throwable ignored) {
         }
         return arr.toString();
+    }
+
+    /* ===== 2026-12-10: 「仅用离线音色」开关 =====
+       用户诉求：把联网音色"模糊处理"掉，让不联网也能用。实现取的是更诚实的路子——
+       不隐藏功能、不伪造能力，只是**在音色列表里不列出联网引擎的音色**，并在设置里
+       如实说明。这样用户装了 TTS Server 也不会困惑"为什么音色少了"，因为他自己
+       开了这个开关。
+
+       已知的联网桥接引擎包名。这个名单不追求完备——列在这里的都是"音色全靠远端
+       合成"的桥接器；不在名单里的一律按本机引擎处理（宁可多列，不误伤）。
+       若日后发现新的桥接器，往这里加一行即可。 */
+    private static final String[] ONLINE_BRIDGE_PKGS = {
+            "com.github.jing332.tts_server_android",   /* TTS Server */
+            "com.github.jing332.ttsserver",
+            "jing332.tts",
+    };
+
+    private static final String KEY_OFFLINE_ONLY = "tts_offline_only";
+
+    /** Is the "offline voices only" switch on? Default OFF so existing users see
+        no change until they opt in. */
+    private boolean isOfflineOnly() {
+        try {
+            return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .getBoolean(KEY_OFFLINE_ONLY, false);
+        } catch (Throwable e) { return false; }
+    }
+
+    /** True when the default TTS engine is NOT a known online bridge. An engine we
+        cannot identify is treated as local: showing one extra voice is harmless,
+        hiding a voice the user actually needs is not. */
+    private boolean isLocalVoice(Voice v) {
+        try {
+            String def = android.provider.Settings.Secure.getString(
+                    act.getContentResolver(), "tts_default_synth");
+            if (def == null || def.length() == 0) return true;
+            String d = def.toLowerCase(Locale.US);
+            for (String bad : ONLINE_BRIDGE_PKGS) {
+                if (d.equals(bad) || d.startsWith(bad)) {
+                    /* The default engine IS the bridge -> none of its voices are
+                       local, whatever the Voice object claims. */
+                    return false;
+                }
+            }
+            return true;
+        } catch (Throwable e) { return true; }
+    }
+
+    @JavascriptInterface
+    public boolean getOfflineOnly() { return isOfflineOnly(); }
+
+    /** Persist the switch. The page calls this, then re-reads getVoices() so the
+        dropdown rebuilds against the new filter immediately. */
+    @JavascriptInterface
+    public void setOfflineOnly(boolean on) {
+        try {
+            act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_OFFLINE_ONLY, on).commit();
+        } catch (Throwable ignored) {}
     }
 
     @JavascriptInterface
