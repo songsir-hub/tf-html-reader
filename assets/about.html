@@ -37,6 +37,11 @@
   .meta{font-size:14px;}
   .meta a{color:var(--accent); text-decoration:none;}
   hr{border:none; border-top:1px solid var(--line); margin:22px 0;}
+  /* 2026-12-12 Song: 跟随系统语言只显示一种，不再中英双语并列显得啰嗦。
+     <html lang> 由 MainActivity 注入（__TF_UI_LANG__）。用 !important 覆盖 h1/h2/li 里
+     .en{display:block} 的旧规则；英文界面顺带隐藏"网络访问困难"提示段（.cn-only）。 */
+  html[lang^="en"] .cn,html[lang^="en"] .cn-only{display:none!important;}
+  html:not([lang^="en"]) .en{display:none!important;}
 </style>
 </head>
 <body>
@@ -121,7 +126,7 @@
     <p class="cn">作者笔名：松朗</p>
     <p class="en">Author pen name: Songlang</p>
     <p class="cn">个人网站：博雅小筑（<a href="https://songsir-hub.github.io/">songsir-hub.github.io</a>）（某些网络可能访问困难）</p>
-    <p class="en">Personal website: Boya Xiaozhu (<a href="https://songsir-hub.github.io/">songsir-hub.github.io</a>) (may be inaccessible on some networks)</p>
+    <p class="en">Personal website: Boya Xiaozhu (<a href="https://songsir-hub.github.io/">songsir-hub.github.io</a>)</p>
     <p class="cn">QQ 空间：<a href="https://user.qzone.qq.com/1397753106">https://user.qzone.qq.com/1397753106</a></p>
     <p class="en">QQ Zone: https://user.qzone.qq.com/1397753106</p>
     <p class="cn">邮箱：<a href="mailto:boyaware@qq.com">boyaware@qq.com</a></p>
