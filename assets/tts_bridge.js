@@ -1188,8 +1188,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     '.__tf_prog i{display:block;height:100%;width:0;background:var(--tf-fg,#8b6f47)}' +
     '.__tf_now{font-size:12px;color:var(--tf-bar-fg,#7a715f);flex:1 1 100%;white-space:nowrap;' +
       'overflow:hidden;text-overflow:ellipsis}' +
-    '.__tf_active{background:var(--tf-hl,#ffe9a8)!important;box-shadow:inset 4px 0 0 #c0392b,' +
-      'inset 0 0 0 1px rgba(192,57,43,.28)!important;border-radius:3px}' +
+    /* 2026-12-12 Song: 仿 PC 版 12-10 去竖线——左侧朱砂竖条无用且遮挡中英对照的英文首字符，
+       只留柔和底纹。底纹用 background 不占布局，不引起滚动抖动。 */
+    '.__tf_active{background:var(--tf-hl,#ffe9a8)!important;border-radius:3px}' +
     '.__tf_scoff{font:12px/1.2 inherit;padding:4px 9px;border-radius:5px;cursor:pointer;' +
       'border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff);' +
       'color:var(--tf-bar-fg,#2b3440);white-space:nowrap;margin-left:2px}' +
