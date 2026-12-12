@@ -120,7 +120,7 @@
     <string name="settings_voice_zh">Chinese voice</string>
     <string name="settings_voice_en">English voice</string>
     <string name="settings_voice_auto">Auto</string>
-    <string name="settings_voice_hint">Pick a default voice per language: Chinese paragraphs use the Chinese voice, English ones the English voice (needs an engine with those voices, e.g. Microsoft neural voices via TTS Server).</string>
+    <string name="settings_voice_hint">Pick a default voice per language: Chinese paragraphs use the Chinese voice, English ones the English voice (needs an engine with those voices, e.g. Microsoft neural voices via TTS Server). Neural voices are synthesized in the cloud, so each sentence needs a network round-trip: expect a pause of a second or two after tapping Read. This is normal, please wait.</string>
     <string name="settings_offline_only">Offline voices only</string>
     <string name="settings_offline_only_on">On</string>
     <string name="settings_offline_only_off">Off</string>
