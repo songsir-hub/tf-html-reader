@@ -120,10 +120,14 @@
     <string name="settings_voice_zh">中文音色</string>
     <string name="settings_voice_en">英文音色</string>
     <string name="settings_voice_auto">自動</string>
-    <string name="settings_voice_hint">中英可各設一個默認音色：中文段落用中音色，英文段落用英音色（需系統裝有對應語種的語音引擎，如 TTS Server 的微軟神經音色）。朗讀條裡的音色下拉可臨時換，不覆蓋此處默認。</string>
+    <string name="settings_voice_hint">中英各設一個默認音色：中文段落用中音色，英文段落用英音色（需系統裝有對應語種的語音引擎，如 TTS Server 的微軟神經音色）。</string>
+    <string name="settings_offline_only">僅用離線音色</string>
+    <string name="settings_offline_only_on">開</string>
+    <string name="settings_offline_only_off">關</string>
+    <string name="settings_offline_only_hint">開啟後，音色列表只顯示本機引擎自帶的音色（如訊飛離線高清），不列出 TTS Server 這類聯網服務的音色。斷開網絡也能正常朗讀，文本不會離開手機。</string>
     <string name="settings_gzh">公眾號</string>
     <string name="settings_gzh_name">松朗-博雅小筑</string>
-    <string name="settings_gzh_hint">微信搜索關注</string>
+    <string name="settings_gzh_hint">點擊或微信搜尋</string>
     <string name="settings_email">郵箱</string>
     <string name="settings_author">作者</string>
     <string name="settings_author_name">松朗</string>
