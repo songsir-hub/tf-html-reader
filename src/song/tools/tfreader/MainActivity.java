@@ -1798,8 +1798,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public boolean onLongClick(View v) {
                 try {
                     WebView wv = (WebView) v;
-                    // AHandler lets WebView report the URL under the long-press point.
-                    android.os.Message msg = wv.requestFocusNodeHref(new android.os.Handler() {
+                    // requestFocusNodeHref takes a Message, NOT a Handler: the
+                    // WebView fills `url` into the Message Bundle and sendToTarget()s
+                    // it back to the Handler bound by Message.obtain(handler).
+                    android.os.Handler hrefHandler = new android.os.Handler() {
                         @Override public void handleMessage(android.os.Message m) {
                             String url = m.getData() == null ? null : m.getData().getString("url");
                             if (url == null || url.length() == 0) return;
@@ -1811,11 +1813,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                                 toast(I18n.t(R.string.toast_link_copied));
                             } catch (Throwable ignored) {}
                         }
-                    });
-                    // Consume the long-press when WebView could dispatch the
-                    // request. If there is no link under the finger, the async
-                    // callback simply finds no url and does nothing (no toast).
-                    return msg != null;
+                    };
+                    wv.requestFocusNodeHref(hrefHandler.obtainMessage());
+                    // Consume the long-press: the About page is display-only and a
+                    // text-selection menu would only be noise. Over a non-link the
+                    // async callback finds no url and shows nothing.
+                    return true;
                 } catch (Throwable e) { return false; }
             }
         });
