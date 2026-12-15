@@ -50,7 +50,7 @@ ck('getVoices 对 API19 直接返回空表（Voice 是 API21+）',
    () => assert.ok(/if \(LEGACY\) return arr\.toString\(\)/.test(s),
      'getVoices() called unguarded on API 19'));
 ck('setVoice 应用块被 LEGACY 守卫',
-   () => assert.ok(/if \(!LEGACY && override != null && ready\)/.test(s),
+   () => assert.ok(/if \(!LEGACY && ready\) \{[\s\S]{0,4000}?tts\.setVoice\(/.test(s),
      'setVoice()/getVoices() block unguarded on API 19'));
 ck('speak 有 API19 HashMap 降级分支',
    () => assert.ok(/if \(LEGACY\) \{[\s\S]{0,400}HashMap<String, String> params[\s\S]{0,200}QUEUE_ADD, params\)/.test(s),
