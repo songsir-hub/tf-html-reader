@@ -578,27 +578,53 @@ public class TtsBridge {
                         念英文会把字母逐个拼读），交给引擎按 setLanguage 自行匹配
                    即：只在「明确说了是别的语言」时才否决，不再因为「没说清楚」就丢弃。
                    这既保住 11-16 的成果，又不再误杀 locale 报错的英文音色。 */
-                if (!LEGACY && override != null && ready) {
+                if (!LEGACY && ready) {
                     try {
                         Set<Voice> vs = tts.getVoices();
-                        if (vs != null) {
-                            Voice pick = null;        /* ① locale 明确一致 */
-                            Voice undeclared = null;  /* ② locale 为空，认用户的选择 */
-                            for (Voice v : vs) {
-                                if (!override.equals(v.getName())) continue;
-                                Locale vl = v.getLocale();
-                                boolean localeEmpty = (vl == null || vl.getLanguage() == null
-                                        || vl.getLanguage().isEmpty());
-                                if (localeEmpty) {
-                                    undeclared = v;
-                                } else if (vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
-                                    pick = v;
+                        if (override != null) {
+                            if (vs != null) {
+                                Voice pick = null;        /* ① locale 明确一致 */
+                                Voice undeclared = null;  /* ② locale 为空，认用户的选择 */
+                                for (Voice v : vs) {
+                                    if (!override.equals(v.getName())) continue;
+                                    Locale vl = v.getLocale();
+                                    boolean localeEmpty = (vl == null || vl.getLanguage() == null
+                                            || vl.getLanguage().isEmpty());
+                                    if (localeEmpty) {
+                                        undeclared = v;
+                                    } else if (vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
+                                        pick = v;
+                                    }
+                                    /* locale 明确是别的语言：两个变量都不设，等于否决（③）。 */
+                                    break;   /* 同名音色只有一个，找到即止 */
                                 }
-                                /* locale 明确是别的语言：两个变量都不设，等于否决（③）。 */
-                                break;   /* 同名音色只有一个，找到即止 */
+                                if (pick != null) tts.setVoice(pick);
+                                else if (undeclared != null) tts.setVoice(undeclared);
                             }
-                            if (pick != null) tts.setVoice(pick);
-                            else if (undeclared != null) tts.setVoice(undeclared);
+                        } else if (vs != null) {
+                            /* 2026-12-15 Song: 「自动」兜底。MultiTTS 这类引擎在没设过
+                               音色（也没设「旁白发音人」）时没有可用的默认 voice：
+                               setLanguage 之后 getVoice() 仍为空 / NOT_SET 哨兵，
+                               speak 要么静默失败、要么弹「未设置旁白发音人」。这里替
+                               用户从引擎音色里挑一个与句子语种一致的 setVoice() 一次；
+                               引擎已给出正常当前音色时原样不动，保持「自动」语义。 */
+                            Voice cur = null;
+                            try { cur = tts.getVoice(); } catch (Throwable ignored) {}
+                            boolean curBad = (cur == null);
+                            if (!curBad) {
+                                String cn = cur.getName() == null ? "" : cur.getName();
+                                Locale cl = cur.getLocale();
+                                if (cn.toUpperCase(Locale.US).contains("NOT_SET")
+                                        || cl == null || cl.getLanguage() == null
+                                        || cl.getLanguage().isEmpty()
+                                        || !cl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
+                                    curBad = true;
+                                }
+                            }
+                            if (curBad) {
+                                Voice auto = pickAutoVoice(vs, loc);
+                                if (auto != null) tts.setVoice(auto);
+                            }
                         }
                     } catch (Throwable ignored) {
                     }
@@ -660,6 +686,28 @@ public class TtsBridge {
         if (low.startsWith("es")) return new Locale("es", "ES");
         if (low.startsWith("el")) return new Locale("el", "GR");
         return Locale.CHINA;
+    }
+
+    /** 2026-12-15: 「自动」兜底用的音色挑选。从引擎音色表里找与本句语种一致的
+       音色（排 NOT_SET 哨兵）。语种相同优先「地区也一致」的，其次第一个。 */
+    private static Voice pickAutoVoice(Set<Voice> vs, Locale loc) {
+        if (vs == null || loc == null || loc.getLanguage() == null) return null;
+        String want = loc.getLanguage();
+        String cty = loc.getCountry() == null ? "" : loc.getCountry();
+        Voice langOnly = null;
+        for (Voice v : vs) {
+            if (v == null) continue;
+            String nm = v.getName() == null ? "" : v.getName();
+            if (nm.toUpperCase(Locale.US).contains("NOT_SET")) continue;
+            Locale vl = v.getLocale();
+            if (vl == null) continue;
+            String vlang = vl.getLanguage();
+            if (vlang == null || vlang.isEmpty() || !vlang.equalsIgnoreCase(want)) continue;
+            String vcty = vl.getCountry() == null ? "" : vl.getCountry();
+            if (!vcty.isEmpty() && vcty.equalsIgnoreCase(cty)) return v;
+            if (langOnly == null) langOnly = v;
+        }
+        return langOnly;
     }
 
     @JavascriptInterface
