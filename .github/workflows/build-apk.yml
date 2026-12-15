@@ -68,11 +68,25 @@ jobs:
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
-      - name: Build unsigned -> signed APK
-        run: bash build.sh
+      - name: Build STANDARD variant (offline-only default OFF)
+        run: |
+          bash build.sh
+          # build.sh wipes out/ on every run, so preserve the standard APK
+          # before building the offline variant.
+          cp out/boya-reader.apk "$RUNNER_TEMP/boya-reader.apk"
+          # With no fixed signing secret, build.sh made a one-off key. Reuse
+          # that SAME key for the offline build so both variants share a
+          # signature (upgrade-safe). Record the original emptiness first,
+          # because the bootstrap step's condition must not see the new value.
+          if [ -z "${TF_READER_KEYSTORE_B64:-}" ]; then
+            echo "ORIG_KEY_EMPTY=true" >> "$GITHUB_ENV"
+            echo "TF_READER_KEYSTORE_B64=$(base64 -w0 build/signing.keystore)" >> "$GITHUB_ENV"
+          else
+            echo "ORIG_KEY_EMPTY=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Save one-time signing key (bootstrap only)
-        if: ${{ env.TF_READER_KEYSTORE_B64 == '' }}
+        if: ${{ env.ORIG_KEY_EMPTY == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: boya-reader-signing-key-bootstrap
@@ -80,21 +94,45 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Assert artifact exists and is a real APK
+      - name: Build OFFLINE variant (offline-only default ON)
         run: |
-          test -s out/boya-reader.apk
-          unzip -t out/boya-reader.apk > /dev/null
-          unzip -l out/boya-reader.apk > apk-list.txt
-          grep -q 'classes.dex' apk-list.txt
-          grep -q 'AndroidManifest.xml' apk-list.txt
-          grep -q 'assets/tts_bridge.js' apk-list.txt
-          grep -q 'META-INF/' apk-list.txt
-          sha256sum out/boya-reader.apk
-          cat apk-list.txt
+          bash build.sh --offline
+          # Restore the standard build alongside the offline one so both can
+          # be asserted/uploaded in one place.
+          cp "$RUNNER_TEMP/boya-reader.apk" out/boya-reader.apk
 
-      - name: Upload APK artifact
+      - name: Assert both artifacts exist and are real APKs
+        run: |
+          for apk in out/boya-reader.apk out/boya-reader-offline.apk; do
+            test -s "$apk"
+            unzip -t "$apk" > /dev/null
+            unzip -l "$apk" > "$(basename "$apk").list.txt"
+            list="$(basename "$apk").list.txt"
+            grep -q 'classes.dex' "$list"
+            grep -q 'AndroidManifest.xml' "$list"
+            grep -q 'assets/tts_bridge.js' "$list"
+            grep -q 'META-INF/' "$list"
+            sha256sum "$apk"
+          done
+          # The two variants must differ at the bytecode level: the offline
+          # build flips TtsBridge's getBoolean(KEY_OFFLINE_ONLY, ...) default.
+          if cmp -s out/boya-reader.apk out/boya-reader-offline.apk; then
+            echo "ERROR: standard and offline APKs are byte-identical; variant patch did not take effect"
+            exit 1
+          fi
+          echo "-- variant bytecode differs (expected) --"
+          cat boya-reader.apk.list.txt
+
+      - name: Upload STANDARD APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: boya-reader-apk
           path: out/boya-reader.apk
+          if-no-files-found: error
+
+      - name: Upload OFFLINE APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: boya-reader-offline-apk
+          path: out/boya-reader-offline.apk
           if-no-files-found: error
