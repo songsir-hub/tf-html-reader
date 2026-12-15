@@ -107,6 +107,14 @@ public class TtsBridge {
             notifyUnavailable("no-engine");
             return;
         }
+        initEngine();
+    }
+
+    /* 2026-12-16 Song: 掉线自愈节流时间戳（见 restartEngine）。 */
+    private volatile long lastRestartAt = 0L;
+
+    /** 2026-12-16 Song: 创建/重建 TextToSpeech 绑定（构造函数与掉线自愈共用）。 */
+    private void initEngine() {
         try {
             tts = new TextToSpeech(act.getApplicationContext(), new TextToSpeech.OnInitListener() {
                 public void onInit(int status) {
@@ -164,6 +172,24 @@ public class TtsBridge {
         }
     }
 
+    /** 2026-12-16 Song: TTS 连接掉了就重建。华为/EMUI 省电会杀后台的 MultiTTS，
+       阅读器还活着的 TextToSpeech 变成死连接（logcat: "not bound to TTS engine"：
+       getVoices 空 → 设置下拉只剩「自动」；speak 全失败 → 读一两句就不读）。
+       Android 的 TextToSpeech 不会自己重连，这里 shutdown 旧的再 new 一个新的
+       （4 秒内最多一次，防止失败循环）。 */
+    private void restartEngine() {
+        long now = System.currentTimeMillis();
+        if (now - lastRestartAt < 4000L) return;
+        lastRestartAt = now;
+        debugLog("restartEngine: TextToSpeech binding lost -> recreating");
+        ready = false;
+        appliedCfg = null;
+        appliedRate = -1f;
+        try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Throwable ignored) {}
+        tts = null;
+        initEngine();
+    }
+
     @JavascriptInterface
     public void speak(final String id, final String text, final String lang, final double rate) {
         if (text == null || text.length() == 0) { complete(id, "end", ""); return; }
@@ -187,7 +213,10 @@ public class TtsBridge {
         try {
             if (ready && tts != null) {
                 Set<Voice> vs = tts.getVoices();
-                if (vs != null) {
+                /* 2026-12-16 Song: 连接掉了 getVoices() 也返回 null（logcat:
+                   "getVoices failed: not bound to TTS engine"）→ 触发重建。 */
+                if (vs == null) restartEngine();
+                else {
                     /* 2026-12-10: 「仅用离线音色」开关。
                        难点在于 Voice 对象**没有可靠的"是否联网"字段**——
                        getFeatures() 不含这项，isNetworkConnectionRequired()
@@ -654,7 +683,12 @@ public class TtsBridge {
                 Bundle b = new Bundle();
                 res = tts.speak(text, TextToSpeech.QUEUE_ADD, b, id);
             }
-            if (res != TextToSpeech.SUCCESS) complete(id, "error", "synthesis-failed");
+            if (res != TextToSpeech.SUCCESS) {
+                /* 2026-12-16 Song: speak 返回错误（连接死了就是 "not bound to TTS
+                   engine"）→ 报本句失败并重建连接；JS watchdog 重试时用新绑定。 */
+                complete(id, "error", "synthesis-failed");
+                restartEngine();
+            }
         } catch (Throwable e) {
             /* Throwable, not Exception: an engine that dies on a pathological
                sentence can surface as an Error (AssertionError from a broken
@@ -664,6 +698,7 @@ public class TtsBridge {
                queue move on. */
             debugLog("doSpeak failed: " + e);
             complete(id, "error", "synthesis-failed");
+            restartEngine();
         }
     }
 
