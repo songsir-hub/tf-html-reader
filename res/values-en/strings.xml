@@ -66,6 +66,7 @@
     <string name="status_files">Files </string>
     <string name="status_pdfs"> · PDF </string>
     <string name="toast_about_fail">Cannot open the link</string>
+    <string name="toast_link_copied">Link copied</string>
     <string name="about_read_fail">Read failed</string>
     <string name="about_version">&lt;p&gt;Version：</string>
     <string name="about_package">&lt;p&gt;Package：</string>
