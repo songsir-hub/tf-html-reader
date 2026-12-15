@@ -7,6 +7,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 
+# Build variant (2026-12-15):
+#   bash build.sh             -> standard build, offline-only switch defaults OFF
+#   bash build.sh --offline   -> offline build,   offline-only switch defaults ON
+# Same source tree; the only difference is the default value of the
+# "offline voices only" flag in TtsBridge.java, patched temporarily and
+# restored via trap (same safe pattern build-legacy-apk.sh uses for the manifest).
+VARIANT="standard"
+OUT_NAME="boya-reader.apk"
+case "${1:-}" in
+  --offline)
+    VARIANT="offline"
+    OUT_NAME="boya-reader-offline.apk"
+    ;;
+  "") ;;
+  *) echo "ERROR: unknown argument: $1 (expected --offline or none)"; exit 2 ;;
+esac
+echo "variant  = $VARIANT  -> $OUT_NAME"
+
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
   for c in /usr/local/lib/android/sdk /opt/android-sdk "$HOME/Android/Sdk"; do
@@ -46,6 +64,23 @@ OUT="$ROOT/out"
 rm -rf "$BUILD" "$OUT"
 mkdir -p "$BUILD/flat" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$OUT"
 
+# Offline variant: flip the "offline voices only" default from false to true.
+# Patch a COPY of the source tree (src -> $BUILD/src) and compile from there,
+# so the real src/ is never mutated -- no trap/restore needed.
+SRC_TREE="$BUILD/src"
+cp -R src "$SRC_TREE"
+if [ "$VARIANT" = "offline" ]; then
+  PATCHED="$SRC_TREE/song/tools/tfreader/TtsBridge.java"
+  BEFORE=$(grep -c 'getBoolean(KEY_OFFLINE_ONLY, false)' "$PATCHED" || true)
+  if [ "$BEFORE" -ne 1 ]; then
+    echo "ERROR: expected exactly 1 offline-only default in $PATCHED, found $BEFORE"
+    exit 3
+  fi
+  sed -i 's/getBoolean(KEY_OFFLINE_ONLY, false)/getBoolean(KEY_OFFLINE_ONLY, true)/' "$PATCHED"
+  echo "-- offline variant: offline-only default false -> true --"
+  grep -n 'getBoolean(KEY_OFFLINE_ONLY' "$PATCHED"
+fi
+
 echo "== [1/6] compile resources =="
 "$AAPT2" compile --dir res -o "$BUILD/flat"
 FLATS=()
@@ -65,7 +100,7 @@ echo "== [2/6] link APK skeleton =="
   "${FLATS[@]}"
 
 echo "== [3/6] javac =="
-find src -name '*.java' > "$BUILD/sources.txt"
+find "$SRC_TREE" -name '*.java' > "$BUILD/sources.txt"
 find "$BUILD/gen" -name '*.java' >> "$BUILD/sources.txt"
 mapfile -t SOURCES < "$BUILD/sources.txt"
 set +e
@@ -110,10 +145,10 @@ fi
 "$APKSIGNER" sign \
   --ks "$KS" \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT/boya-reader.apk" "$BUILD/aligned.apk"
-"$APKSIGNER" verify --verbose "$OUT/boya-reader.apk"
+  --out "$OUT/$OUT_NAME" "$BUILD/aligned.apk"
+"$APKSIGNER" verify --verbose "$OUT/$OUT_NAME"
 echo "-- signing certificate --"
-"$APKSIGNER" verify --print-certs "$OUT/boya-reader.apk" | grep -E 'Signer|SHA-256|DN' || true
+"$APKSIGNER" verify --print-certs "$OUT/$OUT_NAME" | grep -E 'Signer|SHA-256|DN' || true
 
 echo "== DONE =="
-ls -lh "$OUT/boya-reader.apk"
+ls -lh "$OUT/$OUT_NAME"
