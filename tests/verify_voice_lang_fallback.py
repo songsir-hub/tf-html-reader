@@ -64,11 +64,11 @@ ck('TtsBridge: 明确不一致时不套用（两个变量都不设）',
 # it is what makes the "engine picks by itself" fallback work at all.
 ck('TtsBridge: setLanguage 仍在音色块之前',
    java.find('tts.setLanguage(loc)') >= 0
-   and java.find('tts.setLanguage(loc)') < java.find('override != null && ready'))
+   and java.find('tts.setLanguage(loc)') < java.find('if (!LEGACY && ready)'))
 ck('TtsBridge: cfgKey 仍含语言+音色（缓存不被绕过）',
    '"L:" + langKey + "|V:"' in java)
 ck('TtsBridge: LEGACY 守卫仍在（API19 不调 getVoices）',
-   '!LEGACY && override != null && ready' in java)
+   'if (!LEGACY && ready)' in java)
 
 # ---------- tts_bridge.js ----------
 ck('JS: 语法块完整（populateVoiceSel 存在）',
