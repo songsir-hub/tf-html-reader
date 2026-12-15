@@ -66,6 +66,7 @@
     <string name="status_files">檔案 </string>
     <string name="status_pdfs"> · PDF </string>
     <string name="toast_about_fail">無法開啟連結</string>
+    <string name="toast_link_copied">連結已複製</string>
     <string name="about_read_fail">讀取失敗</string>
     <string name="about_version">&lt;p&gt;版本 Version：</string>
     <string name="about_package">&lt;p&gt;包名 Package：</string>
