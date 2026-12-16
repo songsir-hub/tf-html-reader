@@ -155,7 +155,8 @@ setTimeout(async function () {
     const firstId = calls.speak[0].id;
     const secondId = calls.speak[1].id;
     assert.ok(/中文|验证|这是/.test(calls.speak[0].text), 'zh session reads zh text');
-    assert.strictEqual(calls.speak[0].rate, 1.0, 'default rate is 1.0x');
+    /* 2026-12-16 Song: default rate tier changed 1.0x -> 2.0x (RATES index 5). */
+    assert.strictEqual(calls.speak[0].rate, 2.0, 'default rate is 2.0x');
     /* Fewer sentences = fewer JS<->Java round trips = no audible gaps. */
     assert.ok(/第二段/.test(calls.speak[1].text),
               'a comma must not split one paragraph into two utterances');
