@@ -593,7 +593,11 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
              lastEls: null, lastMarkIdx: -1 };
   }
   var S = { zh: newSession('zh'), en: newSession('en'), seq: newSession('seq') };
-  var rateIdx = 1, voiceName = '', barReady = false;
+  /* 2026-12-16 Song: 默认语速档从 1.0×（索引1）改为 2.0×（索引5）—— MultiTTS 的
+     微软神经音色包内 speed=1.0，1.0× 听感明显偏慢，用户要求新装/清数据默认 2.0×。
+     已存档位（getSavedRate）仍优先；原默认 1.0× 恢复为兜底。 */
+  var DEFAULT_RATE_IDX = 5;   /* 2.0×；必须与 RATES 索引一致 */
+  var rateIdx = DEFAULT_RATE_IDX, voiceName = '', barReady = false;
   /* Declared up here (not next to setBarCollapsed, which sits far below) because
      begin() runs long before that point in source order: an undeclared read would
      be undefined for the first session and silently skip the auto-collapse. */
