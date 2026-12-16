@@ -925,6 +925,15 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     }, 300);
   }
   function setRate(idx) { rateIdx = idx; persistRate(); scheduleReplay(); }
+  /* 2026-12-16 Song: 设置面板（原生 Spinner）选语速后由 Java evaluateJavascript
+     调本钩子。旧代码调 window.AndroidTts.setRate —— TtsBridge 没有这个方法
+     （只有 saveRate/getSavedRate），undefined 被 try 吞掉 → JS 的 rateIdx 不更新，
+     新语速要刷新页面才生效（OPPO 实测选了 2.0× 朗读仍按 1.0×，日志 rate=100）。
+     改调这个全局钩子：更新 rateIdx → persistRate → 若在播会 replayCurrent 重读。 */
+  window.__tfSetRate = function (idx) {
+    var i = parseInt(idx, 10);
+    if (i >= 0 && i < RATES.length) setRate(i);
+  };
   function setVoice(name) {
     voiceName = name;
     /* The native setVoice() persists the name; no duplicate write needed here. */
