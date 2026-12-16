@@ -1077,13 +1077,19 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (!found) return;
     var s = S[found.lang];
     if (!s.chunks.length || found.idx < 0 || found.idx >= s.chunks.length) return;
-    /* 2026-12-16 Song: 双击点读改走「顺序朗读」seq，从点的那句按文档顺序往下念
-       （中英句各用自己的音色）。旧代码 begin(found.lang) 只读被点句子语种的桶：
-       双语书里点英文句，夹在中间的中文翻译整段被跳过 —— 用户报「跳了好几句」；
-       点中文句同理跳英文。s.idx 仍对齐该句，让「读中文/Read English」按钮也能
-       从这句续读。 */
+    /* 2026-12-16 Song: 双击点读 = 从被点段落的**段首**开始顺序朗读。
+       旧逻辑按点击处 caret 偏移选「点中的那句」为起点：点在段中就从中段起念，
+       用户听感是「跳了一句或两句 / 不是从段首念起」。现在直接取 seq 里
+       el === 被点段落 的第一句作起点（段落内任意位置双击都从段头念），
+       之后按文档顺序中英各自音色往下读。s.idx 仍记在点中的句子，
+       让「读中文/Read English」按钮续读时不落空。 */
     s.idx = found.idx;
-    S.seq.idx = findSeqIdx(s.chunks[found.idx]);
+    var seqChunks = S.seq.chunks, paraStart = -1, si;
+    for (si = 0; si < seqChunks.length; si++) {
+      if (seqChunks[si].el === hit) { paraStart = si; break; }
+    }
+    if (paraStart < 0) paraStart = findSeqIdx(s.chunks[found.idx]);
+    S.seq.idx = paraStart;
     begin('seq', false);
   }
 
