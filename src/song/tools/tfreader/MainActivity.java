@@ -1432,8 +1432,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            想回到 1.0 还要点好几下"）。语义与原实现一致：AndroidTts.saveRate 存的是
            档位**索引**（0..5），不是倍率值，这里照旧传索引。
            索引表与 assets/tts_bridge.js 的 RATES 必须一致：
-             0:0.8× 1:1.0× 2:1.25× 3:1.5× 4:1.75× 5:2.0× */
-        final String[] RATE_TXT = { "0.8×", "1.0×", "1.25×", "1.5×", "1.75×", "2.0×" };
+             0:0.8× 1:1.0× 2:1.25× 3:1.5× 4:1.75× 5:2.0× 6:3.0×
+           2026-12-16 Song: 加 3.0× 档（用户要求，系统语速基础下 2.0× 还嫌慢）。 */
+        final String[] RATE_TXT = { "0.8×", "1.0×", "1.25×", "1.5×", "1.75×", "2.0×", "3.0×" };
         LinearLayout rateRow = new LinearLayout(this);
         rateRow.setOrientation(LinearLayout.HORIZONTAL);
         rateRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
