@@ -62,6 +62,10 @@ assert.ok(/var cur = sel\.value \|\| voiceName/.test(js),
 assert.ok(/var RATES = \[[^\]]*2\.0,\s*3\.0\s*\]/.test(js), 'RATES must end with the 2.0x + 3.0x tiers');
 assert.ok(/var RATE_LABELS = \[[^\]]*'2\.0×',\s*'3\.0×'/.test(js), 'RATE_LABELS must label the 3.0x tier');
 
+/* ---------- 2c. default rate tier is 2.0x (index 5) ---------- */
+assert.ok(/var DEFAULT_RATE_IDX = 5;/.test(js) && /var rateIdx = DEFAULT_RATE_IDX/.test(js),
+  'default speech rate must be 2.0x (index 5; user 2026-12-16: 默认改成 2.0×)');
+
 /* ---------- 3. define-before-use: RATES declared before restore IIFE runs ---------- */
 const ratesPos = js.indexOf('var RATES =');
 const restorePos = js.indexOf('function restoreReadingSetup()');
