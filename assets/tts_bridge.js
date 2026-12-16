@@ -342,7 +342,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (hang > 0) return 'ko-KR';
     if (cyr > 0) return 'ru-RU';
     if (gre > 0) return 'el-GR';
-    if (cjk > lat) return 'zh-CN';
+    /* 2026-12-16 Song: 「点读跳句」修正。旧判据 cjk > lat 比的是「字母个数」：
+       中文句里夹英文型号名/哈希（Android / Chrome / boya-reader-v1.3.9 / SHA-256…）
+       一多就整句被判成 en-US → 中文会话（含双击点读）把它跳过（使用说明里点了
+       读会漏掉 3 句：Android 那句、Chrome 那句、SHA-256 那句）。现改成比
+       「英文单词数」：汉字数 ≥ 英文单词数（[A-Za-z0-9]+ 串算一个词）即视为中文。
+       实测使用说明 22 句全归 zh；纯英文句 cjk=0 仍走 en-US。 */
+    var words = (text.match(/[A-Za-z0-9]+/g) || []).length;
+    if (cjk > lat || (cjk > 0 && cjk >= words)) return 'zh-CN';
     if (lat > 0) return 'en-US';
     if (cjk > 0) return 'zh-CN';
     return 'zh-CN';
