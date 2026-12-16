@@ -663,7 +663,9 @@ public class TtsBridge {
 
             float r = rate;
             if (r < 0.5f) r = 0.5f;
-            if (r > 2.0f) r = 2.0f;
+            /* 2026-12-16 Song: RATES 加了 3.0× 档，上限从 2.0 放到 3.0
+               （不改这里的话 3.0 会被钳回 2.0，选了等于没选）。 */
+            if (r > 3.0f) r = 3.0f;
             if (r != appliedRate) {
                 tts.setSpeechRate(r);
                 appliedRate = r;
