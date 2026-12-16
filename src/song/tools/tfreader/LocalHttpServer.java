@@ -188,6 +188,24 @@ public class LocalHttpServer {
 
             /* --- Container entries: /book.docx/word/media/x.png, /b.epub/OEBPS/c1.xhtml --- */
             String[] split = zips.splitRequest(rel);
+            /* 2026-12-16 Song: 升级/重启后恢复上次的「书内页」URL（b.epub/OEBPS/x.xhtml）
+               时容器还没 mount —— mount 只在「请求书文件本身」的分支发生 —— 于是
+               splitRequest 返回 null，兜底友好 404「没找到这个页面」，用户每次升级都
+               要重开书库才恢复（华为 chap_02、OPPO A-11 两次现场均如此）。这里按第一个
+               '/' 前的前缀找到容器文件，自动 mount 后再试一次 splitRequest。 */
+            if (split == null) {
+                int cut = rel.indexOf('/');
+                if (cut > 0) {
+                    String head = rel.substring(0, cut);
+                    if (ZipIndex.isContainer(head) && zips.get(head) == null) {
+                        Uri hu = index.resolve(head);
+                        if (hu != null) {
+                            try { zips.mount(head, hu); } catch (Throwable ignored) {}
+                            split = zips.splitRequest(rel);
+                        }
+                    }
+                }
+            }
             if (split != null) {
                 ZipIndex.Container c = zips.get(split[0]);
                 if (c == null) { notFound(out, method); return; }
