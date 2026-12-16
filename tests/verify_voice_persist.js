@@ -58,9 +58,9 @@ assert.ok(/function scheduleReplay\(\)/.test(js) &&
 assert.ok(/var cur = sel\.value \|\| voiceName/.test(js),
   'voice dropdown must preselect the restored voice when no live selection exists');
 
-/* ---------- 2b. 2.0x speed tier present ---------- */
-assert.ok(/var RATES = \[[^\]]*2\.0\s*\]/.test(js), 'RATES must include the 2.0x tier');
-assert.ok(/var RATE_LABELS = \[[^\]]*'2\.0×'/.test(js), 'RATE_LABELS must label the 2.0x tier');
+/* ---------- 2b. 3.0x speed tier present (2026-12-16 added) ---------- */
+assert.ok(/var RATES = \[[^\]]*2\.0,\s*3\.0\s*\]/.test(js), 'RATES must end with the 2.0x + 3.0x tiers');
+assert.ok(/var RATE_LABELS = \[[^\]]*'2\.0×',\s*'3\.0×'/.test(js), 'RATE_LABELS must label the 3.0x tier');
 
 /* ---------- 3. define-before-use: RATES declared before restore IIFE runs ---------- */
 const ratesPos = js.indexOf('var RATES =');
