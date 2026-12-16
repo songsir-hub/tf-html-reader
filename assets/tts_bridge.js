@@ -294,8 +294,8 @@ var UI_DICT = {
 };
 var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
 
-  var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
-  var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×'];
+  var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+  var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×', '3.0×'];
   var LABEL = {
     zh: { play: UI_TXT.playZh, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done },
     en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' },
