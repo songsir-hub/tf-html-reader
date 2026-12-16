@@ -1480,14 +1480,20 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         try {
             web.evaluateJavascript(
                 "(function(){try{return (window.AndroidTts&&typeof window.AndroidTts.getSavedRate==='function')" +
-                "?window.AndroidTts.getSavedRate():1;}catch(e){return 1;}})()",
+                "?window.AndroidTts.getSavedRate():5;}catch(e){return 5;}})()",
                 new ValueCallback<String>() {
                     public void onReceiveValue(String s) {
                         try {
                             String t2 = (s == null ? "" : s.trim());
                             if (t2.length() >= 2 && t2.startsWith("\"")) t2 = t2.substring(1, t2.length() - 1);
-                            final int idx = (t2.length() == 0) ? 1
-                                    : Math.max(0, Math.min(RATE_TXT.length - 1, Integer.parseInt(t2)));
+                            int parsed = -1;
+                            try { if (t2.length() > 0) parsed = Integer.parseInt(t2); }
+                            catch (Throwable pe) { parsed = -1; }
+                            /* 2026-12-16 Song: 默认语速档改 2.0×（索引 5）。清数据后
+                               getSavedRate() 返回 -1，旧的 Math.max(0,-1)=0 会把面板错显示成
+                               0.8×；无效/越界值一律回落到 2.0×，与 tts_bridge.js 的
+                               DEFAULT_RATE_IDX 一致。 */
+                            final int idx = (parsed < 0 || parsed >= RATE_TXT.length) ? 5 : parsed;
                             runOnUiThread(new Runnable() {
                                 public void run() {
                                     try {
