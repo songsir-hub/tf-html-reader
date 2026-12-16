@@ -583,6 +583,12 @@ public class TtsBridge {
                between sentences. Only reconfigure when the key actually changes
                (new session, new voice, or a language switch). */
             if (!cfgKey.equals(appliedCfg)) {
+                /* 2026-12-16 Song: 新装机「未设置旁白发音人」一劳永逸修复。
+                   旧代码不管有没有真的挑到音色都 appliedCfg=cfgKey，于是首句
+                   getVoices() 还没就绪 / 存档音色名在新引擎里找不到时，后面所有句子
+                   都跳过选声，永远卡在未设置旁白。这里记录本次是否真的解析成功，
+                   没成功就留着 cfg 不标记，下一句重试；找到替代音色后还会写回存档。 */
+                boolean voiceResolved = true;
                 /* Establish the language first and UNCONDITIONALLY. A Voice carries
                    its own locale; applying it afterwards can undo this. The voice
                    block below therefore only applies a voice that is not known to
@@ -610,6 +616,9 @@ public class TtsBridge {
                 if (!LEGACY && ready) {
                     try {
                         Set<Voice> vs = tts.getVoices();
+                        /* 引擎刚绑定时音色表可能还是空的：本句不标记已配置，下句重试，
+                           避免"首句没挑到音色 → 以后再也不挑"。 */
+                        if (vs == null || vs.isEmpty()) voiceResolved = false;
                         if (override != null) {
                             if (vs != null) {
                                 Voice pick = null;        /* ① locale 明确一致 */
@@ -629,6 +638,19 @@ public class TtsBridge {
                                 }
                                 if (pick != null) tts.setVoice(pick);
                                 else if (undeclared != null) tts.setVoice(undeclared);
+                                else if (!vs.isEmpty()) {
+                                    /* 2026-12-16 Song: 存档音色名在当前引擎不存在（常见于
+                                       新装机 / 换了 TTS 引擎，旧名是 TTS Server 的
+                                       microsoft_xxx），旧代码静默不设 voice → 引擎弹
+                                       「未设置旁白发音人」。挑一个同语种的，并写回存档，
+                                       下次启动直接用正确的名字。 */
+                                    Voice auto = pickAutoVoice(vs, loc);
+                                    if (auto != null) {
+                                        tts.setVoice(auto);
+                                        try { setVoiceFor(isZh ? "zh" : "en", auto.getName()); }
+                                        catch (Throwable ignored) {}
+                                    } else voiceResolved = false;
+                                }
                             }
                         } else if (vs != null) {
                             /* 2026-12-15 Song: 「自动」兜底。MultiTTS 这类引擎在没设过
@@ -653,12 +675,16 @@ public class TtsBridge {
                             if (curBad) {
                                 Voice auto = pickAutoVoice(vs, loc);
                                 if (auto != null) tts.setVoice(auto);
+                                else if (!vs.isEmpty()) voiceResolved = false;
                             }
                         }
                     } catch (Throwable ignored) {
+                        voiceResolved = false;   /* 取音色出错也留待下句重试 */
                     }
                 }
-                appliedCfg = cfgKey;
+                /* 没解析到可用音色就不标记已配置：下一句会重新 pickAutoVoice，
+                   直到引擎音色表就绪 / 换到能用的音色为止（新装机关键修复）。 */
+                if (voiceResolved) appliedCfg = cfgKey;
             }
 
             float r = rate;
