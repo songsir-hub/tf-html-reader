@@ -1,11 +1,11 @@
 /* verify_bilingual_tap.js — behavioural test for the 2026-12-01 reading changes.
  * Run: node tests/verify_bilingual_tap.js
  *
- * Static greps cannot prove that tapping an English line starts the English
- * session. This test drives the real tts_bridge.js in a VM over a bilingual
+ * Static greps cannot prove that tapping a paragraph starts reading there.
+ * This test drives the real tts_bridge.js in a VM over a bilingual
  * paragraph and asserts on the locale actually handed to the native engine:
- *   1. tap inside the Chinese half -> zh-CN
- *   2. tap inside the English half -> en
+ *   1. tap inside the Chinese half -> starts at the paragraph head (zh-CN)
+ *   2. tap inside the English half -> also paragraph head (2026-12-16 段首起念)
  *   3. toolbar 朗读                -> document order (zh sentence, then en)
  *   4. a stored position is restored (scrolled to) on the next open
  */
@@ -159,17 +159,19 @@ function doubleTap(ctx, offset) {
   console.log('PASS  tap in the Chinese half starts zh-CN');
 }
 
-/* ---------- 2. tap in the English half ---------- */
+/* ---------- 2. tap in the English half -> starts at the PARAGRAPH HEAD ---------- */
 {
   const ctx = boot();
   ctx.calls.speak.length = 0;
   doubleTap(ctx, PARA.indexOf('Master') + 2);   /* inside the English sentence */
   assert.ok(ctx.calls.speak.length > 0, 'tapping English text must start playback');
-  assert.ok(/^en/.test(ctx.calls.speak[0].lang || ''),
-    `tapping English must read English, got ${ctx.calls.speak[0].lang}`);
-  assert.ok(/^The Master/.test(ctx.calls.speak[0].text),
-    `English tap must start at the English sentence, got "${ctx.calls.speak[0].text}"`);
-  console.log('PASS  tap in the English half starts English (was zh-CN before)');
+  /* 2026-12-16: 点读语义改为「从被点段落的段首念起」，段落内任意位置都回段首。
+     (PARA 把中英合成同一段；真实双语书里英文段是独立 <p>，从该段段首念英文。) */
+  assert.strictEqual(ctx.calls.speak[0].lang, 'zh-CN',
+    `tapping anywhere in a paragraph must start at its head (zh first), got ${ctx.calls.speak[0].lang}`);
+  assert.ok(/^子曰/.test(ctx.calls.speak[0].text),
+    `must start at the paragraph head, got "${ctx.calls.speak[0].text}"`);
+  console.log('PASS  tap in the English half also starts at the paragraph head');
 }
 
 /* ---------- 3. toolbar 朗读 reads in document order ---------- */
