@@ -62,6 +62,14 @@ ck('新机四参数 speak 路径保留（不得误伤）',
    () => assert.ok(/QUEUE_ADD, b, id\)/.test(s),
      'modern speak path was removed'));
 
+// --- 2026-12-16: 新装机「未设置旁白发音人」兜底不得回退 ---
+ck('音色解析失败时不标记已配置，下一句重试（新装机旁白发音人兜底）',
+   () => assert.ok(/boolean voiceResolved = true;/.test(s) &&
+                   /if \(voiceResolved\) appliedCfg = cfgKey;/.test(s) &&
+                   /pickAutoVoice\(vs, loc\)/.test(s) &&
+                   /setVoiceFor\(isZh \? "zh" : "en", auto\.getName\(\)\)/.test(s),
+     'voice-resolution retry / stale-voice repair guard removed'));
+
 // --- structural sanity ---
 ck('Java 源码大括号平衡',
    () => assert.equal((s.match(/\{/g) || []).length, (s.match(/\}/g) || []).length));
