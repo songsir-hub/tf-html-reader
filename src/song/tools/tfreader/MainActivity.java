@@ -1457,9 +1457,14 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
                 if (!rateReady[0]) return;
                 try {
+                    /* 2026-12-16 Song: 旧代码调 window.AndroidTts.setRate —— TtsBridge 没有
+                       这个方法（只有 saveRate/getSavedRate），undefined 被 try 吞掉，JS 的
+                       rateIdx 不更新 → 选了新语速当场不生效（OPPO 实测 2.0× 仍按 1.0×念）。
+                       改调 tts_bridge.js 暴露的 window.__tfSetRate(idx)：更新 rateIdx、
+                       persistRate，正在朗读时 scheduleReplay 重读当前段。 */
                     web.evaluateJavascript(
                         "window.AndroidTts&&window.AndroidTts.saveRate(" + pos + ");" +
-                        "try{window.AndroidTts.setRate&&window.AndroidTts.setRate(" + pos + ");}catch(e){}",
+                        "try{if(window.__tfSetRate)window.__tfSetRate(" + pos + ");}catch(e){}",
                         null);
                     toast(I18n.t(R.string.settings_rate_label) + " " + RATE_TXT[pos]);
                 } catch (Throwable ignored) {}
