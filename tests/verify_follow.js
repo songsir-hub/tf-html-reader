@@ -24,8 +24,10 @@ assert.ok(/var el = ch\.el \|\| findElByText\(ch\)/.test(js),
 assert.ok(/function findElByText\(ch\)/.test(js) && /document\.querySelectorAll/.test(js),
   'text-lookup fallback must search the DOM');
 assert.ok(/followScroll\(el\);/.test(js), 'markNow must call followScroll after highlighting');
-assert.ok(/r\.top < topLimit \|\| rBottom > botLimit/.test(js),
-  'followScroll must gate on viewport position using the block bottom edge');
+assert.ok(/r\.top < topLimit \|\| rBottom > trigger/.test(js),
+  'followScroll must gate on viewport position using the block bottom edge (early trigger)');
+assert.ok(/var trigger = botLimit - warn/.test(js) && /var warn = Math\.max/.test(js),
+  'followScroll must pre-scroll before the block reaches the fixed bar (2026-12-16 Huawei pad)');
 assert.ok(/getElementById\('__tf_tts_bar'\)/.test(js),
   'followScroll must measure the fixed bottom TTS bar height');
 assert.ok(/vh - barH - 6/.test(js) && /vh \* 0\.82/.test(js),
@@ -60,21 +62,23 @@ const markSrc = slice('function markNow(s) {', 'function finish(s) {');
 /* ---- followScroll: comfort band, bottom bar, and bottom-edge check ---- */
 function scrollHappened(top, barH, bottom) {
   bottom = (typeof bottom === 'number') ? bottom : top + 20;
+  let moved = false;
   const el = {
     getBoundingClientRect: () => ({ top: top, bottom: bottom, height: bottom - top }),
-    scrollIntoView: function () { this.__scrolled = true; }
+    scrollIntoView: function () { moved = true; }
   };
   /* A fixed bar of height barH; null means no bar (self-player page). */
   const bar = barH ? { getBoundingClientRect: () => ({ height: barH }) } : null;
   const sb = {
-    window: { innerHeight: 1000 },
+    window: { innerHeight: 1000, pageYOffset: 0,
+              scrollTo: function () { moved = true; } },
     document: { documentElement: {}, getElementById: (id) => (id === '__tf_tts_bar' ? bar : null) },
     followOn: true
   };
   vm.createContext(sb);
   vm.runInContext('var followOn = true;' + scrollSrc + '\nthis.run = followScroll;', sb);
   sb.run(el);
-  return !!el.__scrolled;
+  return moved;
 }
 
 /* no bar -> fall back to 82% line (vh=1000 => 820) */
@@ -82,9 +86,12 @@ assert.strictEqual(scrollHappened(500, 0), false, 'no bar, block mid-screen -> n
 assert.strictEqual(scrollHappened(50, 0), true, 'no bar, block near top -> scroll');
 assert.strictEqual(scrollHappened(900, 0), true, 'no bar, block near bottom -> scroll');
 
-/* bar present (120px) -> safe bottom = 1000 - 120 - 6 = 874 */
-assert.strictEqual(scrollHappened(830, 120), false,
-  'with bar, block above safe line -> no scroll');
+/* bar present (120px) -> safe bottom = 1000 - 120 - 6 = 874,
+   warn = max(48, min(120, 90)) = 90  ->  trigger = 784 */
+assert.strictEqual(scrollHappened(600, 120), false,
+  'with bar, block well above the early-trigger line -> no scroll');
+assert.strictEqual(scrollHappened(800, 120), true,
+  'with bar, block inside pre-warn band -> must pre-scroll (2026-12-16)');
 assert.strictEqual(scrollHappened(860, 120), true,
   'with bar, top in old 82% band but under bar -> must scroll');
 assert.strictEqual(scrollHappened(700, 120, 900), true,
@@ -102,7 +109,9 @@ assert.strictEqual(scrollHappened(700, 120, 900), true,
     lastMarkIdx: -1, lastEls: null
   };
   Object.assign(fakeDoc, { documentElement: {}, getElementById: () => null });
-  const sb = { document: fakeDoc, window: { innerHeight: 1000 }, followOn: true };
+  const sb = { document: fakeDoc,
+               window: { innerHeight: 1000, pageYOffset: 0, scrollTo: () => { scrolled = true; } },
+               followOn: true };
   vm.createContext(sb);
   const src = 'var followOn = true;' + clearSrc + findSrc + scrollSrc + markSrc +
     '\nthis.mark = markNow;';
