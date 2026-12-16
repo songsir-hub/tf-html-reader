@@ -841,10 +841,16 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
         try { barH = bar.getBoundingClientRect().height || 0; } catch (e) { barH = 0; }
       }
       var botLimit = barH > 0 ? (vh - barH - 6) : (vh * 0.82);
+      /* 2026-12-16 Song: 提前上滚，防止长段落"贴着朗读菜单"时被遮住。
+         旧判据 rBottom > botLimit 要等底边已经越过菜单上沿才滚——此时最后
+         一两行已经被遮住了才反应，华为平板上尤其明显。改为引入"预警带"：
+         底边只要进入菜单上方的预警区（约一个行高 + 余量）就提前滚。 */
+      var warn = Math.max(48, Math.min(120, vh * 0.09));   /* 预警带高度，随屏高自适应 */
+      var trigger = botLimit - warn;
       /* Judge the block's BOTTOM edge: a multi-line paragraph whose top is
          still in view can already run under the bar. */
       var rBottom = (typeof r.bottom === 'number') ? r.bottom : (r.top + (r.height || 0));
-      if (r.top < topLimit || rBottom > botLimit) {
+      if (r.top < topLimit || rBottom > trigger) {
         if (el.scrollIntoView) {
           /* 2026-12-09 卡顿修复 ③：behavior:'smooth' → 瞬时滚动。
              smooth 是合成器动画，每句触发一次；在低端机与 Adreno/Mali 的老
@@ -853,8 +859,17 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
              （句子本来就只挪一两行），但完全不掉帧。
              长距离跳转（点目录/点书签）另走 1058 行的 scrollToAnchor，
              那里保留 smooth 是合理的——单次、距离远、值得动画。 */
-          try { el.scrollIntoView({ block: 'center' }); }
-          catch (e) { el.scrollIntoView(); }
+          /* 2026-12-16 Song: 不再用 block:'center'——大段落滚完仍贴着菜单。
+             改成把高亮块顶部放到视口偏上（约 30%），下方留出整块空间，
+             读完整段都不会被底部菜单压住。用 scrollTo 精确控制落点，
+             仍是瞬时滚动，不掉帧。 */
+          var targetY = window.pageYOffset + r.top - vh * 0.30;
+          if (targetY < 0) targetY = 0;
+          try { window.scrollTo(0, targetY); }
+          catch (e) {
+            try { el.scrollIntoView({ block: 'center' }); }
+            catch (e2) { el.scrollIntoView(); }
+          }
         }
       }
     } catch (e) {}
