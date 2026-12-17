@@ -68,6 +68,12 @@ jobs:
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
+      - name: TTS language fix invariant (2026-11-16 cfgKey + setLanguage order)
+        run: python3 tests/verify_tts_language_fix.py
+
+      - name: Books-start (API 26 branch) verification
+        run: python3 tests/verify_books_start.py
+
       - name: Build unsigned -> signed APK
         run: bash build.sh
 

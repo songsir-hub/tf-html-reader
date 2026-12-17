@@ -9,9 +9,12 @@ the current source to see it go GREEN. Source-level invariant check only -- it
 does NOT replace a real device test or a CI compile.
 """
 import io
+import os
 import sys
 
-path = sys.argv[1]
+# default path so the guard can run with no args (CI / local convenience)
+path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), '..', 'src', 'song', 'tools', 'tfreader', 'TtsBridge.java')
 s = io.open(path, 'r', encoding='utf-8').read()
 A = []
 
@@ -31,10 +34,13 @@ ck('cfgKey 同时含语言与音色（旧版只有 V:xxx）',
    '"L:" + langKey + "|V:"' in s)
 # 2026-11-30: the voice block is now guarded by !LEGACY for API 19. Match the
 # inner condition so the guard does not break this older invariant.
+# 2026-12-16 (1.6.8d 自动兜底): condition changed from
+# `!LEGACY && override != null && ready` to `!LEGACY && ready`
+# (auto voice path also enters the block now) — guard updated isomorphically.
 ck('setLanguage 在音色块之前且无条件执行',
    s.find('tts.setLanguage(loc)') >= 0 and
-   s.find('override != null && ready') >= 0 and
-   s.find('tts.setLanguage(loc)') < s.find('override != null && ready'))
+   s.find('if (!LEGACY && ready)') >= 0 and
+   s.find('tts.setLanguage(loc)') < s.find('if (!LEGACY && ready)'))
 ck('音色按语言匹配，跨语言不套用',
    'vl.getLanguage().equalsIgnoreCase(loc.getLanguage())' in s)
 ck('不再用 voiceSet 跳过语言设置', 'boolean voiceSet' not in s)

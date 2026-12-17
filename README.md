@@ -8,7 +8,7 @@
 
 ## 简体中文
 
-博雅阅读器是一个跑在安卓手机与平板上的轻量级本地阅读器。APK 仅一百多 KB，打开 EPUB、HTML、DOCX、TXT 等常见格式不依赖任何在线服务。无广告；阅读或使用终端内置 TTS 朗读时不收集、不上传任何数据。
+博雅阅读器是一个跑在安卓手机与平板上的轻量级本地阅读器。「博雅」二字取「博学、优雅」之意。APK 仅一百多 KB，打开 EPUB、HTML、DOCX、TXT 等常见格式不依赖任何在线服务。无广告；阅读或使用终端内置 TTS 朗读时不收集、不上传任何数据。
 
 ### 主要功能
 
@@ -22,12 +22,16 @@
 
 ### 下载
 
-国内用户建议用蓝奏云（免登录）：见项目首页或发布页的下载入口。开发者可从 [Releases](https://github.com/songsir-hub/tf-html-reader/releases) 下载 APK 与 `SHA256SUMS.txt`。
+**海外 / 全球用户**：直接从 [GitHub Releases](https://github.com/songsir-hub/tf-html-reader/releases) 下载 —— 每个版本都有 APK 与 `SHA256SUMS.txt`，下载后请核对校验值。
+
+**国内用户**：除 GitHub 外，还有蓝奏云（免登录，不受网络环境影响），入口见项目首页或发布页。
 
 | 版本 | 适用系统 | 文件名 |
 |---|---|---|
-| 新机版 | Android 7.0+（minSdk 24） | `boya-reader-1.5.0.apk` |
-| 老机朗读版 | Android 4.4 / 5.0（minSdk 19） | `boya-reader-legacy-1.5.0.apk` |
+| 新机版 | Android 7.0+（minSdk 24） | `boya-reader-1.6.8.apk` |
+| 老机朗读版 | Android 4.4 / 5.0（minSdk 19） | `boya-reader-legacy-1.6.7.apk` |
+
+校验文件：`SHA256SUMS.txt`（随每个 Release 发布）。
 
 新机版单个 APK 内置简体 / English / 繁体三语界面，在工具栏「语言」切换并记忆；书稿正文语种自动识别，与界面语言无关。
 
@@ -60,13 +64,13 @@ python3 tests/verify_tts_language_fix.py src/song/tools/tfreader/TtsBridge.java
 
 GPL-3.0，允许个人及商业使用、修改与再发布，衍生作品须同样以 GPL-3.0 开源，永久免费。许可证全文见 [LICENSE](LICENSE)。
 
-作者署名：松朗。个人网站：[博雅小筑](https://songsir-hub.github.io/)（某些网络可能访问困难）。邮箱：boyaware@qq.com。QQ 空间：https://user.qzone.qq.com/1397753106
+作者署名：松朗。个人网站：[博雅小筑](https://songsir-hub.github.io/)（部分网络可能访问困难）。项目主页与源码：[github.com/songsir-hub/tf-html-reader](https://github.com/songsir-hub/tf-html-reader)。邮箱：boyaware@qq.com。
 
 ---
 
 ## English
 
-Boya Reader is a lightweight local reader for Android phones and tablets. The APK is just over 100 KB and opens EPUB, HTML, DOCX and TXT without any online service. No ads. Reading or using the device's built-in TTS collects and uploads no data.
+Boya Reader is a lightweight local reader for Android phones and tablets. "Boya" is the Chinese pinyin for 博雅, meaning broad learning and elegance. The APK is just over 100 KB and opens EPUB, HTML, DOCX and TXT without any online service. No ads. Reading or using the device's built-in TTS collects and uploads no data.
 
 ### Features
 
@@ -80,12 +84,16 @@ Boya Reader is a lightweight local reader for Android phones and tablets. The AP
 
 ### Download
 
-Users in China can use Lanzou Cloud (no login required); see the project home page or release notes for links. Developers can download APKs and `SHA256SUMS.txt` from [Releases](https://github.com/songsir-hub/tf-html-reader/releases).
+**Worldwide / outside China**: download directly from [GitHub Releases](https://github.com/songsir-hub/tf-html-reader/releases) — every release ships the APKs plus `SHA256SUMS.txt`. Verify the checksum after downloading.
+
+**Users in China**: GitHub Releases works as usual, and there is also Lanzou Cloud (no login required) as a mirror that is not affected by network conditions; links are in the project home page / release notes.
 
 | Build | Target | File |
 |---|---|---|
-| Modern | Android 7.0+ (minSdk 24) | `boya-reader-1.5.0.apk` |
-| Legacy (with TTS) | Android 4.4 / 5.0 (minSdk 19) | `boya-reader-legacy-1.5.0.apk` |
+| Modern | Android 7.0+ (minSdk 24) | `boya-reader-1.6.8.apk` |
+| Legacy (with TTS) | Android 4.4 / 5.0 (minSdk 19) | `boya-reader-legacy-1.6.7.apk` |
+
+Checksums: `SHA256SUMS.txt` (shipped with each Release).
 
 The modern APK ships Simplified Chinese, English and Traditional Chinese UI in one package; switch via the toolbar language button. Book text language is detected automatically and is independent of the UI language.
 
@@ -118,4 +126,4 @@ python3 tests/verify_tts_language_fix.py src/song/tools/tfreader/TtsBridge.java
 
 GPL-3.0. Personal and commercial use, modification and redistribution are allowed; derivative works must be licensed under GPL-3.0 as well. The software is free. See [LICENSE](LICENSE).
 
-Author: Songlang. Website: [Boya Xiaozhu](https://songsir-hub.github.io/) (may be inaccessible on some networks). Email: boyaware@qq.com. QQ Zone: https://user.qzone.qq.com/1397753106
+Author: Songlang. Website: [Boya Xiaozhu](https://songsir-hub.github.io/) (may be inaccessible on some networks). Project home & source: [github.com/songsir-hub/tf-html-reader](https://github.com/songsir-hub/tf-html-reader). Email: boyaware@qq.com.
