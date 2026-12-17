@@ -20,6 +20,10 @@
 - **老机版**：Android 4.4 / 5.0 可用。装讯飞语音引擎 3.0 并设为首选后可朗读；未装引擎时仍可看书与点读本地音频。
 - **有声读物闭环**：附带新概念英语点读 HTML（含音频）与通用有声读物模板；本地播放不联网。
 
+### 文档
+
+安装与朗读引擎配置教程见 [docs/](docs/README.md)（含文档索引）。
+
 ### 下载
 
 **海外 / 全球用户**：直接从 [GitHub Releases](https://github.com/songsir-hub/tf-html-reader/releases) 下载 —— 每个版本都有 APK 与 `SHA256SUMS.txt`，下载后请核对校验值。
@@ -81,6 +85,10 @@ Boya Reader is a lightweight local reader for Android phones and tablets. "Boya"
 - **Navigation**: DOCX table-of-contents jumping.
 - **Legacy build**: Android 4.4 / 5.0. Install iFlytek Speech Engine 3.0 and set it as the preferred TTS engine to enable reading aloud; without it, reading and local audio point-reading still work.
 - **Audiobook workflow**: ships with a New Concept English point-reading HTML (audio included) and a general audiobook template; local playback needs no internet.
+
+### Docs
+
+Setup guides for read-aloud engines live in [docs/](docs/README.md) (with an index).
 
 ### Download
 
