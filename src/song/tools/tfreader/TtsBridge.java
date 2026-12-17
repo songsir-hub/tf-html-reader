@@ -994,24 +994,42 @@ public class TtsBridge {
         line in the app's private dir and keep the file bounded. Best effort only:
         a diagnostics failure must never break reading. */
     static void debugLog(String msg) {
+        String line = null;
+        try {
+            line = new java.text.SimpleDateFormat("MM-dd HH:mm:ss",
+                    java.util.Locale.US).format(new java.util.Date()) + "  " + msg + "\n";
+        } catch (Throwable ignored) {}
+        if (line == null) return;
+        /* 2026-12-17 Song: 私有目录 /data/data/.../files 非 root adb 读不到，
+           正式包也不能 run-as（not debuggable）→ 同时镜像一份到外置
+           /sdcard/Android/data/<pkg>/files/（adb 可直接 pull），方便定位
+           "重复朗读"这类现场问题。外置写失败绝不能影响朗读（best effort）。 */
         try {
             java.io.File dir = DIR;
-            if (dir == null) return;
-            java.io.File f = new java.io.File(dir, "tts-debug.log");
-            if (f.length() > 64 * 1024) f.delete();
-            java.io.FileWriter w = new java.io.FileWriter(f, true);
-            try {
-                w.write(new java.text.SimpleDateFormat("MM-dd HH:mm:ss",
-                        java.util.Locale.US).format(new java.util.Date()) + "  " + msg + "\n");
-            } finally {
-                w.close();
+            if (dir != null) {
+                java.io.File f = new java.io.File(dir, "tts-debug.log");
+                if (f.length() > 64 * 1024) f.delete();
+                java.io.FileWriter w = new java.io.FileWriter(f, true);
+                try { w.write(line); } finally { w.close(); }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            java.io.File ext = EXT_DIR;
+            if (ext != null) {
+                if (!ext.exists()) ext.mkdirs();
+                java.io.File ef = new java.io.File(ext, "tts-debug.log");
+                if (ef.length() > 64 * 1024) ef.delete();
+                java.io.FileWriter ew = new java.io.FileWriter(ef, true);
+                try { ew.write(line); } finally { ew.close(); }
             }
         } catch (Throwable ignored) {}
     }
 
     /** Set once by the activity so debugLog has somewhere to write. */
     private static java.io.File DIR = null;
+    private static java.io.File EXT_DIR = null;
     static void setLogDir(java.io.File d) { DIR = d; }
+    static void setExtLogDir(java.io.File d) { EXT_DIR = d; }
 
     /** True when the engine reports at least one usable voice for the device
         locale, Chinese or English. Advisory only: it drives a one-off toast, not
