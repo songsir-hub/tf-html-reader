@@ -841,12 +841,21 @@ public class TtsBridge {
                    其他段（即使 onEnd 先到）暂存到 outOfOrder 等重放。 */
                 if (!suppressed && type.equals("end")) {
                     liveOrder.remove(id);
-                    String earliest = liveOrder.iterator().next();
-                    if (earliest == null || !earliest.equals(id)) {
-                        outOfOrder.add(id);
-                        shouldEmit = false;
-                    } else {
+                    /* 2026-12-17 Song: WINDOW=1 串行下 liveOrder 通常只有这一段，
+                       remove(id) 后集合为空 → iterator().next() 抛
+                       NoSuchElementException（被 catch 吞掉，event 发不出去，
+                       高亮/进度全断，表现为"重复念、不往下走"）。
+                       判空：空集合说明这是最后一段，直接放行不参与乱序暂存。 */
+                    if (liveOrder.isEmpty()) {
                         shouldEmit = true;
+                    } else {
+                        String earliest = liveOrder.iterator().next();
+                        if (earliest == null || !earliest.equals(id)) {
+                            outOfOrder.add(id);
+                            shouldEmit = false;
+                        } else {
+                            shouldEmit = true;
+                        }
                     }
                 } else {
                     /* error / suppressed 直接处理，不参与乱序保护 */
