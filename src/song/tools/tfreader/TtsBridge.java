@@ -62,14 +62,6 @@ public class TtsBridge {
        保证 JS 收到的完成事件严格是 speak 顺序。 */
     private final LinkedHashSet<String> liveOrder = new LinkedHashSet<String>();
     private final Set<String> outOfOrder = new HashSet<String>();
-    /* 2026-12-17 Song: onEnd 乱序保护。MultiTTS 引擎 onEnd 回调可能比 speak 调用顺序
-       还乱序到达（段 20 念完后段 22 的 onEnd 先来，段 20 的 onEnd 后到），JS 侧
-       fillWindow 的 nextIdx 推进被乱序 onEnd 打乱 → 同一段被重发 → 用户听到重复。
-       这里按 speak 调用顺序记录段 id，onEnd 只放行"最早未完成的段"；
-       乱序的 onEnd 暂存到 outOfOrder，等最早段 complete 后再重放，保证 JS 收到的
-       完成事件严格是 speak 顺序。 */
-    private final LinkedHashSet<String> liveOrder = new LinkedHashSet<String>();
-    private final Set<String> outOfOrder = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
     private volatile String voiceOverride = null;
     /* Reconfiguring the engine (especially setLanguage) on EVERY sentence is a
