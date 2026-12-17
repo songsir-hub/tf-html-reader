@@ -70,6 +70,30 @@ ck('音色解析失败时不标记已配置，下一句重试（新装机旁白�
                    /setVoiceFor\(isZh \? "zh" : "en", auto\.getName\(\)\)/.test(s),
      'voice-resolution retry / stale-voice repair guard removed'));
 
+// --- 2026-12-17: onEnd 乱序保护不得回退 ---
+// 根因：MultiTTS 引擎 onEnd 回调可能比 speak 调用顺序还乱序到达（段 22 的 onEnd
+// 先于段 20），JS route() 里 s.queue[0].id !== id 不匹配 → 同段被重发 → 重复朗读。
+// 修法：按 speak 调用顺序记录 liveOrder，onEnd 只放行"最早未完成的段"；乱序到达的
+// onEnd 暂存到 outOfOrder，等最早段 complete 后再重放，保证 JS 收到的完成事件
+// 严格是 speak 顺序。
+ck('onEnd 乱序保护：liveOrder 记录 speak 调用顺序',
+   () => assert.ok(/liveOrder\.add\(id\)/.test(s) &&
+                   /LinkedHashSet<String> liveOrder/.test(s),
+     'liveOrder not recording speak order'));
+ck('onEnd 乱序保护：只有最早未完成段能立即 emit',
+   () => assert.ok(/liveOrder\.remove\(id\);[\s\S]{0,300}liveOrder\.iterator\(\)\.next\(\)/.test(s) &&
+                   /outOfOrder\.add\(id\)/.test(s),
+     'earliest-first gating missing'));
+ck('onEnd 乱序保护：乱序 onEnd 在最早段后重放',
+   () => assert.ok(/outOfOrder\.clear\(\)/.test(s) &&
+                   /outOfOrder\.toArray\(new String\[0\]\)/.test(s) &&
+                   /event\(rid, "end", ""\)/.test(s),
+     'out-of-order replay missing'));
+ck('onEnd 乱序保护：stopEngine 清空 liveOrder 与 outOfOrder',
+   () => assert.ok(/liveOrder\.clear\(\)/.test(s) &&
+                   /outOfOrder\.clear\(\)/.test(s),
+     'liveOrder/outOfOrder not cleared on stop'));
+
 // --- structural sanity ---
 ck('Java 源码大括号平衡',
    () => assert.equal((s.match(/\{/g) || []).length, (s.match(/\}/g) || []).length));

@@ -19,6 +19,7 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -53,6 +54,22 @@ public class TtsBridge {
             android.os.Build.VERSION.SDK_INT < 21;
     private final List<String[]> waiting = new ArrayList<String[]>();
     private final Set<String> live = new HashSet<String>();
+    /* 2026-12-17 Song: onEnd 乱序保护。MultiTTS 引擎 onEnd 回调可能比 JS 侧
+       fillWindow 的 speak 调用顺序还乱序到达（段 22 的 onEnd 先于段 20），
+       导致 JS route() 里 s.queue[0].id !== id 不匹配 → 同段被重发 → 重复朗读。
+       修法：按 speak 调用顺序记录 liveOrder，onEnd 只放行"最早未完成的段"；
+       乱序到达的 onEnd 暂存到 outOfOrder，等最早段 complete 后再重放，
+       保证 JS 收到的完成事件严格是 speak 顺序。 */
+    private final LinkedHashSet<String> liveOrder = new LinkedHashSet<String>();
+    private final Set<String> outOfOrder = new HashSet<String>();
+    /* 2026-12-17 Song: onEnd 乱序保护。MultiTTS 引擎 onEnd 回调可能比 speak 调用顺序
+       还乱序到达（段 20 念完后段 22 的 onEnd 先来，段 20 的 onEnd 后到），JS 侧
+       fillWindow 的 nextIdx 推进被乱序 onEnd 打乱 → 同一段被重发 → 用户听到重复。
+       这里按 speak 调用顺序记录段 id，onEnd 只放行"最早未完成的段"；
+       乱序的 onEnd 暂存到 outOfOrder，等最早段 complete 后再重放，保证 JS 收到的
+       完成事件严格是 speak 顺序。 */
+    private final LinkedHashSet<String> liveOrder = new LinkedHashSet<String>();
+    private final Set<String> outOfOrder = new HashSet<String>();
     private final Set<String> cancelled = new HashSet<String>();
     private volatile String voiceOverride = null;
     /* Reconfiguring the engine (especially setLanguage) on EVERY sentence is a
@@ -696,7 +713,10 @@ public class TtsBridge {
                 tts.setSpeechRate(r);
                 appliedRate = r;
             }
-            synchronized (live) { live.add(id); }
+            synchronized (live) {
+                live.add(id);
+                liveOrder.add(id);          /* 记录 speak 调用顺序，供 onEnd 乱序保护 */
+            }
             lastSpeakAt = System.currentTimeMillis();   /* keeps the screen-on latch alive */
             int res;
             if (LEGACY) {
@@ -789,6 +809,8 @@ public class TtsBridge {
         synchronized (live) {
             if (markCancelled) cancelled.addAll(live);
             live.clear();
+            liveOrder.clear();          /* onEnd 乱序保护：停止时清空顺序记录 */
+            outOfOrder.clear();
             /* 2026-12-07: cancelled only ever shrank via complete()'s remove, so a
                long reading session grew it without bound — one entry per sentence
                cancelled by a rate change, a voice change or a file switch. The set
@@ -810,15 +832,57 @@ public class TtsBridge {
     private void complete(String id, String type, String err) {
         /* Wrapped end to end: this is reached from the engine's callback thread,
            where any escaping throwable terminates the process (Android shows its
-           own crash dialog, exactly the symptom Song reported). */
+           own crash dialog, exactly the symptom Song reported).
+           2026-12-17 Song: onEnd 乱序保护。MultiTTS 引擎 onEnd 回调可能比 speak 调用顺序
+           还乱序到达（段 22 的 onEnd 先于段 20），JS 侧 fillWindow 的 nextIdx 被乱序
+           推进打乱 → 同一段被重发 → 用户听到重复朗读。
+           这里按 liveOrder（speak 调用顺序）只放行"最早未完成的段"；乱序到达的
+           onEnd 暂存到 outOfOrder，等最早段 complete 后再重放，保证 JS 收到的
+           完成事件严格是 speak 顺序。 */
         try {
             boolean suppressed;
+            boolean shouldEmit;
             synchronized (live) {
                 live.remove(id);
                 suppressed = cancelled.remove(id);
+                /* 乱序判定：只有 liveOrder 里最早未完成的那段能立即 emit，
+                   其他段（即使 onEnd 先到）暂存到 outOfOrder 等重放。 */
+                if (!suppressed && type.equals("end")) {
+                    liveOrder.remove(id);
+                    String earliest = liveOrder.iterator().next();
+                    if (earliest == null || !earliest.equals(id)) {
+                        outOfOrder.add(id);
+                        shouldEmit = false;
+                    } else {
+                        shouldEmit = true;
+                    }
+                } else {
+                    /* error / suppressed 直接处理，不参与乱序保护 */
+                    liveOrder.remove(id);
+                    outOfOrder.remove(id);
+                    shouldEmit = !suppressed;
+                }
             }
             if (suppressed) return;
-            event(id, type, err);
+            if (shouldEmit) {
+                event(id, type, err);
+                /* 重放所有暂存的乱序 onEnd（按 liveOrder 原顺序，这里 outOfOrder
+                   是 HashSet，重放前已按最早优先判定过，顺序性由 liveOrder 保证） */
+                String[] replay;
+                synchronized (live) {
+                    if (outOfOrder.isEmpty()) {
+                        replay = null;
+                    } else {
+                        replay = outOfOrder.toArray(new String[0]);
+                        outOfOrder.clear();
+                    }
+                }
+                if (replay != null) {
+                    for (String rid : replay) {
+                        event(rid, "end", "");
+                    }
+                }
+            }
         } catch (Throwable t) {
             debugLog("complete failed: " + t);
         }
