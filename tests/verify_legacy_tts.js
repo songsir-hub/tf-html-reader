@@ -81,9 +81,10 @@ ck('onEnd 乱序保护：liveOrder 记录 speak 调用顺序',
                    /LinkedHashSet<String> liveOrder/.test(s),
      'liveOrder not recording speak order'));
 ck('onEnd 乱序保护：只有最早未完成段能立即 emit',
-   () => assert.ok(/liveOrder\.remove\(id\);[\s\S]{0,300}liveOrder\.iterator\(\)\.next\(\)/.test(s) &&
-                   /outOfOrder\.add\(id\)/.test(s),
-     'earliest-first gating missing'));
+   () => assert.ok(/liveOrder\.remove\(id\);[\s\S]{0,600}liveOrder\.iterator\(\)\.next\(\)/.test(s) &&
+                   /outOfOrder\.add\(id\)/.test(s) &&
+                   /liveOrder\.isEmpty\(\)/.test(s),
+     'earliest-first gating missing (isEmpty guard for WINDOW=1 last segment)'));
 ck('onEnd 乱序保护：乱序 onEnd 在最早段后重放',
    () => assert.ok(/outOfOrder\.clear\(\)/.test(s) &&
                    /outOfOrder\.toArray\(new String\[0\]\)/.test(s) &&
