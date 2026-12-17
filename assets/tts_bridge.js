@@ -726,7 +726,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
        re-fetch + endpoint re-sign). A 30s base meant "no audio for a long time"
        before recovery; 6s keeps the perceived gap short while still letting a
        legitimately long sentence finish. */
-    var baseMs = Math.max(6000, head.text.length * 300 + 4000);
+    var baseMs = Math.max(10000, head.text.length * 500 + 6000);
     /* 2026-12-08 FIX (Song): the 1.6.3 counter stored _stuck on the utterance
        object, but fillWindow() rebuilds the queue with FRESH utterances, so the
        marker was always lost -> stuckN never reached 2 -> the watchdog re-read
@@ -741,15 +741,18 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
       if (cur.id !== head.id) return;   /* head moved on; nothing stuck */
       try { window.AndroidTts.cancel(); } catch (e) {}
       try { synth.cancel(); } catch (e) {}
-      if (stuckN >= 1) {
-        /* Same head has stalled twice in a row: force-advance past it so the
-           highlight and playback actually move (drop one sentence rather than
-           freeze). With TTS Server 401 stalls this is the only thing that keeps
-           reading going at all. */
+      if (stuckN >= 2) {
+        /* Same head has stalled 3 times in a row (stuckN starts at 0; this
+           branch runs on the 3rd consecutive stall): force-advance past it
+           so the highlight and playback actually move (drop one sentence
+           rather than freeze). */
         s.queue = [];
         s.idx = head.idx + 1;
         s.nextIdx = head.idx + 1;
-        s._stuckMap = {};              /* reset for the new head */
+        /* ★ 2026-12-16 重复朗读根治：只清当前 head 的计数，不再全量清空
+           _stuckMap。旧逻辑 s._stuckMap = {} 会把其他段的计数也抹掉，
+           导致同一段反复被 watchdog 误判"首次卡死"→ cancel 重念 → 重复。 */
+        s._stuckMap[head.idx] = 0;
         if (s.idx >= s.chunks.length) { s.playing = false; finishDefault(); return; }
         fillWindow(s);
       } else {

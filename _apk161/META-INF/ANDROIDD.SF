@@ -1,0 +1,35 @@
+Signature-Version: 1.0
+Created-By: 1.0 (Android)
+SHA-256-Digest-Manifest: F2W4ebSLUaQkIBeUSUur82hBQsEMZbSyY0Bi0RtvAAg=
+X-Android-APK-Signed: 2, 3
+
+Name: AndroidManifest.xml
+SHA-256-Digest: iITNDz/GeNpAeA8H5WahuvFKzrUP8hRUrZ4k1lkC9l0=
+
+Name: assets/about.html
+SHA-256-Digest: OjTayxcU1y25+RWU3aB548tafKjjUtjNIaj53epFZWs=
+
+Name: assets/tts_bridge.js
+SHA-256-Digest: /qSkdJBTOPB2SdKFH56UPhpxxbSEoqCYNR/5oKMet88=
+
+Name: classes.dex
+SHA-256-Digest: XZbnSgcfBCW8cN7rHC126DOrjGdK8+ikxJGilM4UgaU=
+
+Name: res/mipmap-hdpi-v4/ic_launcher.png
+SHA-256-Digest: +lzcLaYLuO8ZMxqM8lOqBqmXJkg73vcRQcgfMPdFHkM=
+
+Name: res/mipmap-mdpi-v4/ic_launcher.png
+SHA-256-Digest: GoEbEe9S8xSCCwFgkGCa7SO8QOG7o+ipcOGTLVYwwqI=
+
+Name: res/mipmap-xhdpi-v4/ic_launcher.png
+SHA-256-Digest: +quRAIwiRZuOhJ/U/cB2yZzVyalClgXn4q3IQBLkR/U=
+
+Name: res/mipmap-xxhdpi-v4/ic_launcher.png
+SHA-256-Digest: Ehoa0qP2AckR5obb1Nz7RRhFPvW/z3p4HS45JSx2CXM=
+
+Name: res/mipmap-xxxhdpi-v4/ic_launcher.png
+SHA-256-Digest: tZ4oiOu/HIMo+LGC7EprdeAivG5olhvpJzGwB+U+q5Q=
+
+Name: resources.arsc
+SHA-256-Digest: lVFIgrQs89j53ZdIlUaxhqAlR9qPWE4Jnab9ABBM4YE=
+

@@ -1,5 +1,7 @@
 # 博雅阅读器 v1.5.0 · 安装与神经语音设置
 
+> **注意**：本文是旧的 TTS Server 方案（v1.5.0 时代）。现行的 MultiTTS + 中英4音方案请先看 [`multitts-install-guide.md`](multitts-install-guide.md)。
+
 ## 一、安装阅读器
 
 直接安装同目录下的 `boya-reader-1.5.0.apk`（已含：简/英/繁三语界面、记住上次音色+语速、2.0 倍速档位、**朗读跟随高亮 + 自动滚屏**）。
