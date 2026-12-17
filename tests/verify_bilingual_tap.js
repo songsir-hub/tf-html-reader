@@ -175,15 +175,20 @@ function doubleTap(ctx, offset) {
 }
 
 /* ---------- 3. toolbar 朗读 reads in document order ---------- */
+/* 2026-12-16 WINDOW=1 串行发段：一次只排 1 句。首句（中）完播后才补第 2 句（英）。
+   验证文档序「中先英后」：取首句断言中文，再触发其完播回调让 route() 推进，
+   核对补上的第 2 句是英文。旧断言「一次预填 ≥2 句」与并发窗口绑定，已作废。 */
 {
   const ctx = boot();
   ctx.calls.speak.length = 0;
   ctx.sandbox.__tfReadAll();
-  assert.ok(ctx.calls.speak.length >= 2,
-    'sequential reading must queue more than one sentence');
+  assert.ok(ctx.calls.speak.length >= 1, 'sequential reading must enqueue a sentence');
   assert.strictEqual(ctx.calls.speak[0].lang, 'zh-CN', 'order: Chinese sentence first');
-  assert.ok(/^en/.test(ctx.calls.speak[1].lang || ''), 'order: English sentence second');
   assert.ok(/^子曰/.test(ctx.calls.speak[0].text));
+  /* 串行发段：首句（中）完播后 route() 才排入第 2 句（英） */
+  ctx.sandbox.__ttsEvent(ctx.calls.speak[0].id, 'end');
+  assert.ok(ctx.calls.speak.length >= 2, 'the en sentence must be queued after the zh head ends');
+  assert.ok(/^en/.test(ctx.calls.speak[1].lang || ''), 'order: English sentence second');
   assert.ok(/^The Master/.test(ctx.calls.speak[1].text));
   console.log('PASS  toolbar read follows document order (zh, then en)');
 }
