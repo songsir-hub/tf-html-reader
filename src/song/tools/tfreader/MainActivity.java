@@ -235,6 +235,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         buildUi();
 
         TtsBridge.setLogDir(getFilesDir());
+        /* 2026-12-17 Song: 外置镜像日志目录（adb 可直接 pull 诊断现场）。 */
+        try { TtsBridge.setExtLogDir(getExternalFilesDir(null)); } catch (Throwable ignored) {}
         bridgeJs = readAsset("tts_bridge.js");
         zips = new ZipIndex(getContentResolver(), getCacheDir());
         if (singleFileMode) {
