@@ -1,5 +1,7 @@
 # 博雅阅读器 + MultiTTS 中英4音 · 全新安装教程
 
+> English: [`en/multitts-install-guide.md`](en/multitts-install-guide.md)
+
 > 适用：阅读器 **1.6.8m**（界面显示 `1.6.8` 是正常的，m 只是内部构建代号）、MultiTTS 1.8.1、Android 7.0 及以上。
 > 这套方案取代旧的「TTS Server + 微软翻译插件」方案；旧教程 `installation-and-tts.md` 已过时。
 

@@ -1,5 +1,7 @@
 # 傻瓜式安装：让博雅阅读器用上微软神经语音
 
+> English: [`en/neural-voice-setup.md`](en/neural-voice-setup.md)
+
 > 2026-11-24　**实验性方案**，请先看文末「风险与兜底」。
 
 ## 原理（一句话）

@@ -1,5 +1,7 @@
 # 博雅阅读器 v1.5.0 · 安装与神经语音设置
 
+> English: [`en/installation-and-tts.md`](en/installation-and-tts.md)
+
 > **注意**：本文是旧的 TTS Server 方案（v1.5.0 时代）。现行的 MultiTTS + 中英4音方案请先看 [`multitts-install-guide.md`](multitts-install-guide.md)。
 
 ## 一、安装阅读器

@@ -1,5 +1,7 @@
 # 有声读物 HTML 模板 · 制造说明
 
+> English: [`en/audiobook-template.md`](en/audiobook-template.md)
+
 > 配套文件：`audiobook-template.html`（单文件、零依赖、完全离线）
 > 适用阅读器：博雅阅读器（Boya Reader，原「HTML阅读器」）v1.2.7 及以上
 > 用途：把你自己的音频（课文朗读、单词跟读、故事、讲座……）和文字对应起来，做成可在手机/平板上点读的有声读物，装进 TF 卡离线使用。

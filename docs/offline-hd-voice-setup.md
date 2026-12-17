@@ -1,5 +1,7 @@
 # 不联网也能听好书：安卓离线高清音色配置教程
 
+> English: [`en/offline-hd-voice-setup.md`](en/offline-hd-voice-setup.md)
+
 > 2026-12-10　**免费公开**。配套《博雅阅读器》使用，也适用于其他调用系统 TTS 的阅读软件。
 >
 > 本文只讲**完全离线**的方案：不开网络、文本不出本机。想要更接近真人的微软神经语音，那是另一条路（必须联网），见 `neural-voice-setup.md`。
