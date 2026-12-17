@@ -13,10 +13,10 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
-/* 2026-12-09：WINDOW 2 → 3（tts_bridge.js 卡顿修复②）。
+/* 2026-12-09：WINDOW 2→3（卡顿修复②）；2026-12-16：3→1（重复朗读根治，串行发段）。
    守卫这里必须与源码同步，否则"断言通过"和"实际行为"会脱节。
    若以后再调 WINDOW，只改这一个数字。 */
-const WINDOW = 3;
+const WINDOW = 1;
 
 function el(extra) {
   const o = {
@@ -153,12 +153,11 @@ setTimeout(async function () {
     assert.strictEqual(calls.speak.length, WINDOW,
                        'start must queue a full window, not one sentence');
     const firstId = calls.speak[0].id;
-    const secondId = calls.speak[1].id;
     assert.ok(/中文|验证|这是/.test(calls.speak[0].text), 'zh session reads zh text');
     /* 2026-12-16 Song: default rate tier changed 1.0x -> 2.0x (RATES index 5). */
     assert.strictEqual(calls.speak[0].rate, 2.0, 'default rate is 2.0x');
     /* Fewer sentences = fewer JS<->Java round trips = no audible gaps. */
-    assert.ok(/第二段/.test(calls.speak[1].text),
+    assert.ok(/这是第一段中文内容，/.test(calls.speak[0].text),
               'a comma must not split one paragraph into two utterances');
 
     /* head finishes: route() shifts it and tops the window back up to WINDOW.
