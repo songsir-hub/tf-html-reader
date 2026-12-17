@@ -584,7 +584,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
      顶住这段空档，代价只是多排一句（可忽略，都是纯文本）。
      不宜再大：WINDOW 太大时用户点「停」需要 cancel 掉更多已排队的语句，
      反而让停止响应变慢（原生 cancel 是同步清空的，影响有限，但没必要冒这个险）。 */
-  var WINDOW = 3;
+  /* 2026-12-16 重复朗读根治：WINDOW 3 → 1（串行发段）。换成本机 MultiTTS 后 onEnd 回调不保证按 speak 顺序到达，并发预填时 route() 只认 head，乱序 onEnd 被吞或被看门狗误判卡死重发 → 同段重复念；Java 侧 liveOrder 乱序保护假设串行发段，挡不住并发。降到 1 段串行后发段顺序=引擎完成顺序，乱序从根上消失。老机偶发句间停顿由 armWatchdog 按段号计数兜底（stuckN>=2 才跳句，且只清当前段计数）。历史 1→2→3 只适用于在线单引擎（onEnd 严格顺序），本机 MultiTTS 不成立。 */
+  var WINDOW = 1;
 
   function newSession(lang) {
     return { lang: lang, chunks: [], idx: 0, playing: false,
