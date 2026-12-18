@@ -22,8 +22,8 @@
     <string name="err_no_books">找不到儲存根目錄的 Books 資料夾，請建立後重新啟動</string>
     <string name="err_server_start">本機服務啟動失敗：</string>
     <string name="status_open_mode">開啟方式 · </string>
-    <string name="btn_pick_dir">選目錄</string>
-    <string name="btn_catalog">目錄</string>
+    <string name="btn_pick_dir">書庫</string>
+    <string name="btn_catalog">文件</string>
     <string name="btn_read">朗讀</string>
     <string name="btn_stop">停止</string>
     <string name="btn_note">筆記</string>
