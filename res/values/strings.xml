@@ -22,8 +22,8 @@
     <string name="err_no_books">未找到存储卡根目录的 Books 文件夹，请创建后重启</string>
     <string name="err_server_start">本地服务启动失败：</string>
     <string name="status_open_mode">打开方式 · </string>
-    <string name="btn_pick_dir">选目录</string>
-    <string name="btn_catalog">目录</string>
+    <string name="btn_pick_dir">书库</string>
+    <string name="btn_catalog">文件</string>
     <string name="btn_read">朗读</string>
     <string name="btn_stop">停止</string>
     <string name="btn_note">笔记</string>
