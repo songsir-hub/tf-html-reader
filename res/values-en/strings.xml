@@ -118,14 +118,10 @@
     <string name="settings_bg_label">Background</string>
     <string name="settings_font_label">Font size</string>
     <string name="settings_fontfamily_label">Font</string>
-    <string name="settings_script_label">Script</string>
     <string name="font_default">Default</string>
     <string name="font_serif">Serif</string>
     <string name="font_sans">Sans-serif</string>
     <string name="font_mono">Mono</string>
-    <string name="script_auto">Auto</string>
-    <string name="script_simp">Simplified</string>
-    <string name="script_trad">Traditional</string>
     <string name="settings_rate_label">Speed</string>
     <string name="settings_voice_zh">Chinese voice</string>
     <string name="settings_voice_en">English voice</string>

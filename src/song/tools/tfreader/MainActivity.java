@@ -61,14 +61,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* v1.3.0: relative URL path of the last opened page, e.g. "book.epub/ch1.xhtml". */
     private static final String KEY_LAST = "last_file";
     private static final String KEY_LANG = "ui_lang";
-    /* 2026-12-18 Song: 字体族 + 简繁模式。走 CSS/JS 注入通道（与主题同路），
+    /* 2026-12-18 Song: 字体族。走 CSS 注入通道（与主题同路），
        不内嵌 TTF，APK 零体积增量，老机也安全。 */
     private static final String KEY_FONT = "font_family";
-    private static final String KEY_FR = "font_script";
     /* 0=跟随系统默认 1=衬线(宋/Serif) 2=无衬线(黑/Sans) 3=等宽(电报/Mono) */
     private int fontIdx = 0;
-    /* 0=自动 1=简体 2=繁体 */
-    private int frIdx = 0;
     /* 2026-12-09: 作者博客（博雅小筑）。设置面板「关于」区展示并可点击跳转，
        与 PC 端设置面板里的作者链接保持同一地址。 */
     private static final String SITE_URL = "https://songsir-hub.github.io/";
@@ -292,11 +289,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            会掉回米黄而不是豆绿。 */
         themeIdx = sp.getInt(KEY_THEME, DEFAULT_THEME);
         if (themeIdx < 0 || themeIdx >= themeNames().length) themeIdx = DEFAULT_THEME;
-        /* 2026-12-18 Song: 字体族 / 简繁模式。默认 0（跟随系统 / 自动）。 */
+        /* 2026-12-18 Song: 字体族。默认 0（跟随系统）。 */
         fontIdx = sp.getInt(KEY_FONT, 0);
         if (fontIdx < 0 || fontIdx > 3) fontIdx = 0;
-        frIdx = sp.getInt(KEY_FR, 0);
-        if (frIdx < 0 || frIdx > 2) frIdx = 0;
         updateStatus();
         String saved = sp.getString(KEY_TREE, null);
         final String lastPage = sp.getString(KEY_LAST, null);
@@ -597,7 +592,6 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 view.getSettings().setTextZoom(textZoom);
                 applyTheme();
                 applyFontFamily();
-                applyScript();
                 detectSelfPlayer(view);
                 rememberPage(url);
                 restartProgressPolling();
@@ -1050,11 +1044,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         safeJs(js);
     }
 
-    /* ===================== 2026-12-18 字体族 + 简繁（注入通道） =====================
-       与主题同走「注入 <style> / 注入 JS」的路子：不内嵌 TTF，零体积增量，
+    /* ===================== 2026-12-18 字体族（注入通道） =====================
+       与主题同走「注入 <style>」的路子：不内嵌 TTF，零体积增量，
        老机（4.4）也能跑。字体族只切 CSS font-family，字号仍归 A+/A- (setTextZoom)。
-       简繁用一张紧凑的「常用字映射表」对正文做原地替换（简→繁 / 繁→简），
-       不引 OpenCC、不联网，内存安全。映射表见 frMap()。 */
+       （简繁转换功能已于 2026-12-18 取消：单字映射存在发/髮、干/幹等语境歧义，
+       无法保证严谨，故整体移除，不保留不准确的转换。） */
 
     /** 0 默认 / 1 衬线 / 2 无衬线 / 3 等宽。返回注入到 <style id="__tf_font"> 的 CSS。 */
     private static String fontFamilyCss(int idx) {
@@ -1118,177 +1112,6 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .show();
     }
 
-    /** 简繁模式：0 自动 / 1 简体 / 2 繁体。注入 JS 对正文文本节点做原地替换。
-        转换只作用在 <body> 的文本节点（不碰 <head>/<script>/<style>，不碰标签名），
-        因此 TTS 桥、章节条、进度条都不受影响。 */
-    private void applyScript() {
-        if (web == null) return;
-        if (frIdx == 0) {
-            safeJs("(function(){try{document.documentElement.removeAttribute('data-tf-fr');}" +
-                    "catch(e){}})()");
-            return;
-        }
-        /* 注入映射表 + 转换器。映射表较大时拆成两次 eval，避免单条 JS 过长。
-           关键：JS 里绝不能出现 frIdx（Java 变量，JS 作用域里不存在）；方向必须
-           在 Java 侧求值成字符串（'toSimp'/'toTrad'）再拼进去，否则运行时 ReferenceError
-           被 catch 吞掉、转换静默不生效。 */
-        /* 2026-12-18 修复（用户报"选繁体还是简体"）：旧注入 JS 有两处硬错——
-           ① 结尾 "}});}catch(e){}})()" 的 catch 没有配对 try、IIFE 括号错乱，整段被
-              WebView 静默丢弃（Node --check 实测 SyntaxError: Unexpected token ')'）；
-           ② 转换是原地替换、不可逆，切回自动/简体时原文已被覆盖，无法还原。
-           重写为：首次转换前把原文存到 window.__tfFrSrc（以节点为键），每次切换都
-           从「原文」用当前方向的表重新生成。结构严格 IIFE + try/catch，node --check 校验。 */
-        /* 2026-12-18 改用系统 ICU Transliterator 生成映射表（替代手写 242 字表）：
-           零 APK 体积增量、覆盖 CJK 基本区全部常用字。android.jar 自带
-           android.icu.text.Transliterator（API 24+，正好是本项目 minSdk）。
-           ICU 初始化失败时降级到手写字表，保证不崩。 */
-        String simpTable = icuMap("Han-Simp", "toSimp");
-        String tradTable = icuMap("Han-Trad", "toTrad");
-        /* 降级：ICU 不可用时用手写 242 字表兜底，保证功能不缺失。 */
-        if (simpTable == null) simpTable = frMap("toSimp");
-        if (tradTable == null) tradTable = frMap("toTrad");
-        String js =
-            "(function(){" +
-            "try{" +
-            "window.__tfFrM={toSimp:" + simpTable + ",toTrad:" + tradTable + "};" +
-            "if(!window.__tfFrSrc){window.__tfFrSrc=[];}" +
-            "if(!window.__tfApplyFr){window.__tfApplyFr=function(mode){" +
-            "var map=mode===1?window.__tfFrM.toSimp:(mode===2?window.__tfFrM.toTrad:null);" +
-            "var nodes=document.body?document.body.querySelectorAll('*'):[];" +
-            "for(var i=0;i<nodes.length;i++){" +
-            "var el=nodes[i];var tag=(el.tagName||'').toLowerCase();" +
-            "if(tag==='script'||tag==='style'||tag==='code'||tag==='pre')continue;" +
-            "var kids=el.childNodes;" +
-            "for(var j=0;j<kids.length;j++){" +
-            "var n=kids[j];if(n.nodeType!==3)continue;" +
-            "var cur=n.nodeValue;if(!cur||cur.length<1)continue;" +
-            "if(n.__tfFrOrig===undefined)n.__tfFrOrig=cur;" +
-            "var src=n.__tfFrOrig;var out=src;" +
-            "if(map){out='';for(var k=0;k<src.length;k++){" +
-            "var c=src.charAt(k);out+=(map[c]!==undefined?map[c]:c);}}" +
-            "if(out!==cur)n.nodeValue=out;" +
-            "}}}};" +
-            "}catch(e){}" +
-            "})()";
-        safeJs(js);
-        /* 调用也包成 IIFE，避免裸 try 语句在部分 WebView 上的解析差异。 */
-        safeJs("(function(){try{" +
-               "if(window.__tfApplyFr)window.__tfApplyFr(" + frIdx + ");" +
-               "document.documentElement.setAttribute('data-tf-fr','" + frIdx + "');" +
-               "}catch(e){}})()");
-    }
-
-    /** 简繁模式选择器：0 自动 / 1 简体 / 2 繁体。 */
-    private void showScriptDialog() { showScriptDialog(null); }
-
-    /** valueView 非空时选中后立即回写设置面板那一行的显示（修复退出后显示旧值）。 */
-    private void showScriptDialog(final TextView valueView) {
-        final String[] names = {
-                I18n.t(R.string.script_auto),
-                I18n.t(R.string.script_simp),
-                I18n.t(R.string.script_trad)
-        };
-        new android.app.AlertDialog.Builder(this)
-                .setTitle(I18n.t(R.string.settings_script_label))
-                .setSingleChoiceItems(names, frIdx,
-                        new android.content.DialogInterface.OnClickListener() {
-                            public void onClick(android.content.DialogInterface d, int which) {
-                                frIdx = which;
-                                getSharedPreferences(PREF, MODE_PRIVATE)
-                                        .edit().putInt(KEY_FR, which).commit();
-                                applyScript();
-                                updateStatus();
-                                if (valueView != null && which >= 0 && which < names.length)
-                                    valueView.setText(names[which]);
-                                d.dismiss();
-                            }
-                        })
-                .setNegativeButton(I18n.t(R.string.dlg_cancel), null)
-                .show();
-    }
-
-    /* ==== 2026-12-18：系统 ICU 简繁转换（零体积、覆盖完整）====
-        android.icu.text.Transliterator 是 Android 系统自带（API 24+，本项目
-         minSdk 24 正好支持），Han-Simp / Han-Trad 是 ICU 标准简繁转换 ID。
-         遍历 CJK 基本区生成「字形不同」的映射表，一次性缓存复用。
-         相比手写 242 字表：覆盖 3500+ 常用字、零 APK 体积增量、系统级准确。
-         ICU 初始化或运行失败时返回 null，调用方降级到手写字表。 */
-    private static String[] ICU_MAP_CACHE = new String[2]; // 0=toSimp 1=toTrad
-
-    private static String icuMap(String icuId, String dir) {
-        int slot = "toSimp".equals(dir) ? 0 : 1;
-        if (ICU_MAP_CACHE[slot] != null) return ICU_MAP_CACHE[slot];
-        try {
-            android.icu.text.Transliterator tr =
-                    android.icu.text.Transliterator.getInstance(icuId);
-            StringBuilder sb = new StringBuilder(4096);
-            boolean first = true;
-            /* CJK 统一表意文字基本区 U+4E00..U+9FFF，覆盖全部简体常用字。
-               扩展区 A（U+3400..U+4DBF）冷僻字不收，避免表过大。 */
-            for (int cp = 0x4E00; cp <= 0x9FFF; cp++) {
-                String src = String.valueOf((char) cp);
-                String dst = tr.transliterate(src);
-                if (dst == null || dst.length() != 1 || dst.equals(src)) continue;
-                /* 过滤 ICU 可能吐出的组合/代理字符，表只收单 BMP 汉字。 */
-                if (dst.charAt(0) < 0x3400 || dst.charAt(0) > 0x9FFF) continue;
-                if (!first) sb.append(',');
-                first = false;
-                sb.append('"').append(src).append("\":\"").append(dst).append('"');
-            }
-            String map = "{" + sb + "}";
-            ICU_MAP_CACHE[slot] = map;
-            return map;
-        } catch (Throwable e) {
-            /* ICU 不可用（老系统/精简 ROM）→ 交回手写字表兜底。 */
-            return null;
-        }
-    }
-
-    /** 生成紧凑的简繁常用字映射表（JSON 对象字面量）——ICU 不可用时的兜底。
-        按 dir：toSimp 以「繁體」为键→简体值；toTrad 以「简体」为键→繁體值。 */
-    private static String frMap(String dir) {
-        /* 简体(左) ↔ 繁體(右)：仅列字形有差异的高频字，已去重。 */
-        String[] pairs = {
-            "个↔個","与↔與","书↔書","乐↔樂","丰↔豐","习↔習","亏↔虧",
-            "兰↔蘭","关↔關","状↔狀","义↔義","乌↔烏","传↔傳","伤↔傷",
-            "伦↔倫","伪↔偽","体↔體","余↔餘","佣↔傭","儿↔兒","贪↔貪",
-            "县↔縣","钟↔鍾","伟↔偉","凤↔鳳","凯↔凱","击↔擊","区↔區",
-            "划↔劃","却↔卻","历↔歷","归↔歸","弯↔彎","张↔張","当↔當",
-            "录↔錄","刘↔劉","齐↔齊","币↔幣","师↔師","帅↔帥","几↔幾",
-            "声↔聲","处↔處","冯↔馮","冲↔沖","决↔決","况↔況","冻↔凍",
-            "净↔淨","减↔減","凑↔湊","兴↔興","动↔動","势↔勢","刚↔剛",
-            "创↔創","号↔號","叹↔嘆","则↔則","尽↔盡","让↔讓","励↔勵",
-            "劳↔勞","奋↔奮","劝↔勸","劲↔勁","协↔協","单↔單","卖↔賣",
-            "卫↔衛","厂↔廠","厅↔廳","压↔壓","双↔雙","写↔寫","军↔軍",
-            "农↔農","块↔塊","坚↔堅","坛↔壇","备↔備","响↔響","满↔滿",
-            "强↔強","汉↔漢","温↔溫","没↔沒","淀↔澱","测↔測",
-            "浑↔渾","湾↔灣","潜↔潛","泪↔淚","边↔邊","过↔過","还↔還",
-            "进↔進","远↔遠","连↔連","达↔達","运↔運","这↔這","里↔裡",
-            "为↔為","从↔從","对↔對","关↔關","发↔發","现↔現","实↔實",
-            "说↔說","话↔話","语↔語","读↔讀","写↔寫","书↔書","学↔學",
-            "电↔電","视↔視","觉↔覺","听↔聽","声↔聲","时↔時","间↔間"
-        };
-        StringBuilder sb = new StringBuilder(pairs.length * 14 + 16);
-        sb.append('{');
-        boolean first = true;
-        /* 用已见 key 去重（pairs 里有重复字），避免 JSON 键冲突。 */
-        java.util.HashSet<String> seen = new java.util.HashSet<String>();
-        for (String p : pairs) {
-            int a = p.indexOf('↔');
-            if (a < 1) continue;
-            String l = p.substring(0, a), r = p.substring(a + 1);
-            if (l.equals(r)) continue;          /* 恒等字跳过 */
-            String key, val;
-            if ("toSimp".equals(dir)) { key = r; val = l; }
-            else { key = l; val = r; }
-            if (!seen.add(key)) continue;      /* 同 key 只留第一条 */
-            if (!first) sb.append(',');
-            first = false;
-            sb.append('"').append(key).append("\":\"").append(val).append('"');
-        }
-        sb.append('}');
-        return sb.toString();
-    }
 
     private static String themeCss(int idx) {
         if (idx <= 0 || idx >= THEME_COLORS.length || THEME_COLORS[idx] == null) return null;
@@ -1862,18 +1685,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 new Runnable() {
                     public void run() { showFontDialog(fontVal[0]); }
                 }, fontVal));
-        /* 2026-12-18 Song: 简繁切换（自动/简体/繁体），走 JS 文本节点原地替换。 */
-        final String[] SCRIPT_SHORT = {
-                I18n.t(R.string.script_auto),
-                I18n.t(R.string.script_simp),
-                I18n.t(R.string.script_trad)
-        };
-        final TextView[] scriptVal = new TextView[1];
-        inner.addView(prefRow(I18n.t(R.string.settings_script_label),
-                (frIdx >= 0 && frIdx < SCRIPT_SHORT.length) ? SCRIPT_SHORT[frIdx] : SCRIPT_SHORT[0],
-                new Runnable() {
-                    public void run() { showScriptDialog(scriptVal[0]); }
-                }, scriptVal));
+        /* 繁简转换功能已取消（2026-12-18）：单字映射存在语境歧义，无法保证严谨。 */
         /* Font size: A+/A- are the toolbar buttons; offer a quick zoom stepper row. */
         inner.addView(prefRow(I18n.t(R.string.settings_font_label),
                 I18n.t(R.string.status_zoom) + textZoom,

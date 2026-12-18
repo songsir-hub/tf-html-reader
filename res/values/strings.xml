@@ -118,14 +118,10 @@
     <string name="settings_bg_label">背景</string>
     <string name="settings_font_label">字号</string>
     <string name="settings_fontfamily_label">字体</string>
-    <string name="settings_script_label">简繁</string>
     <string name="font_default">默认</string>
     <string name="font_serif">衬线</string>
     <string name="font_sans">无衬线</string>
     <string name="font_mono">等宽</string>
-    <string name="script_auto">自动</string>
-    <string name="script_simp">简体</string>
-    <string name="script_trad">繁体</string>
     <string name="settings_rate_label">语速</string>
     <string name="settings_voice_zh">中文音色</string>
     <string name="settings_voice_en">英文音色</string>

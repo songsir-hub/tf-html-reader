@@ -1,5 +1,15 @@
 # 更新日志 / Changelog
 
+## 1.6.13 (2026-12-18)
+
+**中文**
+
+- **取消繁简转换功能**：1.6.9 加入、1.6.12 改用系统 ICU 的繁简转换，最终整体移除。原因：简→繁存在语境歧义（发→發/髮、干→乾/幹、后→後/后、面→麵/面），单字映射无论手写表还是 ICU 都只能取默认值，不看上下文必然产出错字——例如"发明"误转为"髮明"。与其提供半对半错的功能，不如不提供。全文搜索、TXT 智能分章、字体选择三项功能保留。
+
+**English**
+
+- **Removed Simplified/Traditional conversion**: added in 1.6.9, switched to system ICU in 1.6.12, now removed entirely. Reason: Simplified→Traditional has context ambiguity (发→發/髮, 干→乾/幹, 后→後/后, 面→麵/面); single-character mapping — whether a hand-written table or ICU — picks one default without context and inevitably produces wrong characters (e.g. "发明" mis-converted to "髮明"). Better to omit the feature than ship a half-correct one. Full-text search, TXT smart chapters and font selection remain.
+
 ## 1.6.12 (2026-12-18)
 
 **中文**
