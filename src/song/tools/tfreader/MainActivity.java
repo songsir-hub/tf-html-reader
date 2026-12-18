@@ -439,13 +439,13 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
         /* 2026-12-01 (Song): Open-with mode must be EXITABLE, not a trap.
            Before this fix, once entered from a file manager the app would stay
-           in single-file mode for its whole lifetime: the "选目录" toolbar button
+           in single-file mode for its whole lifetime: the "书库" toolbar button
            refused to act, the back key had no library to return to, and the only
            way out was to close the app and reopen it from the launcher icon.
            The fix is scoped:
            - stageIncoming still rejects malformed names, oversize files, and
              unreadable URIs exactly as before.
-           - If the user presses 选目录 while in Open-with mode, we rebuild the
+           - If the user presses 书库 while in Open-with mode, we rebuild the
              SAF index from the last persisted tree (if still granted), clear
              singleFileMode, and load the library page. The staged file remains
              on disk in getCacheDir()/incoming/ and the status line still shows
@@ -463,7 +463,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                     return;
                 }
                 /* Keep the same guidance if the user dismissed the first-run
-                   dialog and later presses 选目录 by hand. */
+                   dialog and later presses 书库 by hand. */
                 if (treeGranted) pickFolder(); else showFirstRunGuide();
             }
         });
@@ -916,7 +916,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         final android.widget.EditText input = new android.widget.EditText(this);
         input.setHint(I18n.t(R.string.search_hint));
         input.setSingleLine(true);
-        input.setPadding(dp(16), dp(8), dp(16), 0);
+        /* 2026-12-19 修复：原未设字号 → 继承系统默认 18sp，与标题 17sp 不一致、
+           且默认下划线背景线压字切字。这里统一字号并去掉默认下划线。 */
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15, null);
+        input.setBackground(null);
+        input.setPadding(dp(4), dp(6), dp(4), dp(6));
         final android.app.AlertDialog dlg = b
                 .setView(input)
                 .setPositiveButton(I18n.t(R.string.search_next), null)
@@ -986,8 +990,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             "if(tag==='script'||tag==='style')continue;" +
             "var t=(el.textContent||'');" +
             "if(t.toLowerCase().indexOf(q.toLowerCase())<0)continue;" +
-            "if(el.childNodes.length===1&&el.childNodes[0].nodeType===3&&t.length>0)" +
-            "{cands.push(el);}}" +
+            "if(t.length>0){cands.push(el);}}" +
             "var matches=[];for(var j=0;j<cands.length;j++){" +
             "var el2=cands[j];var low=(el2.textContent||'').toLowerCase();" +
             "var start=0,cnt=0;while((start=low.indexOf(q.toLowerCase(),start))>=0){cnt++;start+=q.length;}" +
@@ -1358,7 +1361,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     /* 2026-12-01 (Song): helpers for exiting Open-with mode without a full relaunch.
        The persisted tree URI is the user's most recent library folder; rebuilding
-       the SAF index from it lets 选目录 act as a real escape hatch. If no tree
+       the SAF index from it lets 书库 act as a real escape hatch. If no tree
        was ever persisted, the only honest answer is the launcher icon. */
     private Uri persistedTreeUri() {
         /* 1) The KEY_TREE string is the source of truth for "which folder the
@@ -1579,7 +1582,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
           + "注意：\n"
           + "· 扫描版（整页是图片）的 PDF 转出来仍是图片，需先做 OCR；本阅读器不带 OCR。\n"
           + "· 转换质量取决于原文件，排版复杂的建议先试 HTML。\n"
-          + "· 转好的文件放进已授权的读物文件夹，点「目录」就能看到。\n"
+          + "· 转好的文件放进已授权的读物文件夹，点「书库」就能看到。\n"
           + "· 只是偶尔看一次，用手机上其他 PDF 阅读器打开即可，不必转换。";
         new AlertDialog.Builder(this)
                 .setTitle(I18n.t(R.string.dlg_pdf_title))
