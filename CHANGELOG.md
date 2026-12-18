@@ -1,5 +1,21 @@
 # 更新日志 / Changelog
 
+## 1.6.12 (2026-12-18)
+
+**中文**
+
+- **繁简转换改用系统 ICU**：放弃原手写 242 字表（只覆盖约 7% 常用字，港澳台用户打开简体书选繁体后大部分字仍是简体）。改用 Android 系统自带的 `android.icu.text.Transliterator`（`Han-Simp`/`Han-Trad`），覆盖 CJK 基本区全部常用字（3500+），**零 APK 体积增量**，转换结果缓存复用。ICU 不可用时自动降级到手写字表兜底。
+
+## 1.6.11 (2026-12-18)
+
+**中文**
+
+- **修复繁简转换不生效与设置显示不同步**：注入 JS 存在语法错误（catch 无配对 try、IIFE 括号错乱）被 WebView 静默丢弃，重写为严格 IIFE+try/catch 并通过语法校验；转换改为"缓存原文 + 每次从原文重放"，可反复切换还原；设置面板字体/简繁行的显示在选择后立即刷新，不再停留在旧值。
+
+**English**
+
+- **Fixed Traditional/Simplified conversion and stale settings display**: the injected JS had a syntax error (catch without matching try, broken IIFE parens) that WebView silently discarded; rewritten as strict IIFE+try/catch and syntax-checked. Conversion now caches the original text and regenerates from source on every switch, so it is reversible. The font/script rows in Settings refresh immediately after selection instead of showing stale values.
+
 ## 1.6.9 (2026-12-18)
 
 **中文**

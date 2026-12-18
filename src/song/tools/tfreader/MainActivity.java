@@ -1138,8 +1138,15 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            ② 转换是原地替换、不可逆，切回自动/简体时原文已被覆盖，无法还原。
            重写为：首次转换前把原文存到 window.__tfFrSrc（以节点为键），每次切换都
            从「原文」用当前方向的表重新生成。结构严格 IIFE + try/catch，node --check 校验。 */
-        final String simpTable = frMap("toSimp");
-        final String tradTable = frMap("toTrad");
+        /* 2026-12-18 改用系统 ICU Transliterator 生成映射表（替代手写 242 字表）：
+           零 APK 体积增量、覆盖 CJK 基本区全部常用字。android.jar 自带
+           android.icu.text.Transliterator（API 24+，正好是本项目 minSdk）。
+           ICU 初始化失败时降级到手写字表，保证不崩。 */
+        String simpTable = icuMap("Han-Simp", "toSimp");
+        String tradTable = icuMap("Han-Trad", "toTrad");
+        /* 降级：ICU 不可用时用手写 242 字表兜底，保证功能不缺失。 */
+        if (simpTable == null) simpTable = frMap("toSimp");
+        if (tradTable == null) tradTable = frMap("toTrad");
         String js =
             "(function(){" +
             "try{" +
@@ -1200,11 +1207,45 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 .show();
     }
 
-    /** 生成紧凑的简繁常用字映射表（JSON 对象字面量）。
-        按 dir：toSimp 以「繁體」为键→简体值；toTrad 以「简体」为键→繁體值。
-        只收「简繁字形确实不同」的高频差异字（恒等字不收，避免无意义条目），
-        控制在约 150 字，老机内存友好。方向语义：
-          toTrad（切繁体）：key=简，val=繁；toSimp（切简体）：key=繁，val=简。 */
+    /* ==== 2026-12-18：系统 ICU 简繁转换（零体积、覆盖完整）====
+        android.icu.text.Transliterator 是 Android 系统自带（API 24+，本项目
+         minSdk 24 正好支持），Han-Simp / Han-Trad 是 ICU 标准简繁转换 ID。
+         遍历 CJK 基本区生成「字形不同」的映射表，一次性缓存复用。
+         相比手写 242 字表：覆盖 3500+ 常用字、零 APK 体积增量、系统级准确。
+         ICU 初始化或运行失败时返回 null，调用方降级到手写字表。 */
+    private static String[] ICU_MAP_CACHE = new String[2]; // 0=toSimp 1=toTrad
+
+    private static String icuMap(String icuId, String dir) {
+        int slot = "toSimp".equals(dir) ? 0 : 1;
+        if (ICU_MAP_CACHE[slot] != null) return ICU_MAP_CACHE[slot];
+        try {
+            android.icu.text.Transliterator tr =
+                    android.icu.text.Transliterator.getInstance(icuId);
+            StringBuilder sb = new StringBuilder(4096);
+            boolean first = true;
+            /* CJK 统一表意文字基本区 U+4E00..U+9FFF，覆盖全部简体常用字。
+               扩展区 A（U+3400..U+4DBF）冷僻字不收，避免表过大。 */
+            for (int cp = 0x4E00; cp <= 0x9FFF; cp++) {
+                String src = String.valueOf((char) cp);
+                String dst = tr.transliterate(src);
+                if (dst == null || dst.length() != 1 || dst.equals(src)) continue;
+                /* 过滤 ICU 可能吐出的组合/代理字符，表只收单 BMP 汉字。 */
+                if (dst.charAt(0) < 0x3400 || dst.charAt(0) > 0x9FFF) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('"').append(src).append("\":\"").append(dst).append('"');
+            }
+            String map = "{" + sb + "}";
+            ICU_MAP_CACHE[slot] = map;
+            return map;
+        } catch (Throwable e) {
+            /* ICU 不可用（老系统/精简 ROM）→ 交回手写字表兜底。 */
+            return null;
+        }
+    }
+
+    /** 生成紧凑的简繁常用字映射表（JSON 对象字面量）——ICU 不可用时的兜底。
+        按 dir：toSimp 以「繁體」为键→简体值；toTrad 以「简体」为键→繁體值。 */
     private static String frMap(String dir) {
         /* 简体(左) ↔ 繁體(右)：仅列字形有差异的高频字，已去重。 */
         String[] pairs = {
