@@ -14,8 +14,9 @@
 
 - **格式**：EPUB、HTML/HTM、TXT、Markdown、DOCX。PDF 不适合小屏幕，建议先转 EPUB 或 DOCX。
 - **书库**：自动索引指定文件夹下的可读文件；字号、背景色可调。
-- **朗读**：调用系统 TTS，中文与英文分开朗读；六档语速（0.8×–2.0×）；音色可选并记忆；朗读时当前段落高亮并自动滚屏；支持后台播放；点正文任意处从该句读起。
-- **神经音色**：搭配开源 TTS Server + 微软翻译插件可选用接近真人的神经语音。**云端合成需联网，文本会发送给语音服务方**；本地朗读仍完全离线。
+- **朗读**：调用系统 TTS，中文与英文分开朗读；七档语速（0.8×–3.0×，默认 2.0×）；音色可选并记忆；朗读时当前段落高亮并自动滚屏；支持后台播放；点正文任意处从该句读起。
+- **离线音色（官方推荐）**：搭配 MultiTTS 离线自然语音或讯飞离线高清音色，完全离线、文本不出本机，详见 [docs/multitts-install-guide.md](docs/multitts-install-guide.md) 与 [docs/offline-hd-voice-setup.md](docs/offline-hd-voice-setup.md)。
+- **私人定制可选（非官方路线）**：如需更接近真人的微软神经音色，可自装 TTS Server + 微软翻译插件（见 [docs/neural-voice-setup.md](docs/neural-voice-setup.md)）。**此方案需联网、文本会发给语音服务方，仅供私人定制；对外发布版本均以不上网为卖点，不随包提供。**
 - **目录**：DOCX 支持目录跳转。
 - **老机版**：Android 4.4 / 5.0 可用。装讯飞语音引擎 3.0 并设为首选后可朗读；未装引擎时仍可看书与点读本地音频。
 - **有声读物闭环**：附带新概念英语点读 HTML（含音频）与通用有声读物模板；本地播放不联网。
@@ -80,8 +81,9 @@ Boya Reader is a lightweight local reader for Android phones and tablets. "Boya"
 
 - **Formats**: EPUB, HTML/HTM, TXT, Markdown and DOCX. PDF is not suitable for small screens; convert to EPUB or DOCX first.
 - **Library**: automatically indexes readable files in a chosen folder; adjustable font size and background.
-- **Read-aloud**: uses the system TTS engine, with separate Chinese and English reading; six speed steps (0.8×–2.0×); selectable and remembered voices; current-paragraph highlighting with follow scrolling; background playback; tap any sentence to start reading there.
-- **Neural voices**: with the open-source TTS Server plus the Microsoft Translator plugin, near-human neural voices are available. **Cloud synthesis requires internet access and sends the text to the speech provider**; local reading stays fully offline.
+- **Read-aloud**: uses the system TTS engine, with separate Chinese and English reading; seven speed steps (0.8×–3.0×, default 2.0×); selectable and remembered voices; current-paragraph highlighting with follow scrolling; background playback; tap any sentence to start reading there.
+- **Offline voices (officially recommended)**: pair with MultiTTS offline natural voices or iFlytek offline HD voices — fully offline, text stays on the device. See [docs/multitts-install-guide.md](docs/multitts-install-guide.md) and [docs/offline-hd-voice-setup.md](docs/offline-hd-voice-setup.md).
+- **Private customization only (not the official route)**: if you want near-human Microsoft neural voices, self-install TTS Server plus the Microsoft Translator plugin (see [docs/neural-voice-setup.md](docs/neural-voice-setup.md)). **This route needs the internet and sends text to the speech provider; it is for private customization only. Public releases treat no-network as the selling point and do not ship it.**
 - **Navigation**: DOCX table-of-contents jumping.
 - **Legacy build**: Android 4.4 / 5.0. Install iFlytek Speech Engine 3.0 and set it as the preferred TTS engine to enable reading aloud; without it, reading and local audio point-reading still work.
 - **Audiobook workflow**: ships with a New Concept English point-reading HTML (audio included) and a general audiobook template; local playback needs no internet.

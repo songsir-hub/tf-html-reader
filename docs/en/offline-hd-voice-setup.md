@@ -2,7 +2,7 @@
 
 > 2026-12-10 · **Free and public.** Works with Boya Reader and with any other reader that uses the system TTS engine.
 >
-> This guide covers the **fully offline** route only: no internet, your text never leaves the device. For Microsoft neural voices (closer to a real person, but **requires internet**), see [`neural-voice-setup.md`](neural-voice-setup.md) (English) or [`../neural-voice-setup.md`](../neural-voice-setup.md) (中文).
+> This guide covers the **officially recommended offline route**: no internet, your text never leaves the device. The cloud neural-voice route (TTS Server) is **for private customization only, not the official recommended route** — it requires internet and sends your text to a third party; see [`neural-voice-setup.md`](neural-voice-setup.md) (English) or [`../neural-voice-setup.md`](../neural-voice-setup.md) (中文) for reference. The official recommendation is this offline path (MultiTTS / iFlytek offline).
 
 ## First, an honest picture of offline voice quality
 
@@ -88,12 +88,12 @@ These systems do not support the new engine; use **iFlytek Speech Engine 3.0** (
 
 Note: on old devices the **voice list may be empty** (Android 4.4 cannot enumerate voices). In that case Boya Reader's voice dropdown shows only "Auto" and the engine picks a voice itself — reading aloud still works. This is a system limitation, not an app defect.
 
-## How it relates to the online route
+## How it relates to the online route (for reference)
 
-The two routes coexist: you can install both iFlytek and TTS Server; **switch the preferred engine in system settings at any time**.
+The offline route (iFlytek / MultiTTS) is the **official recommendation** — no network, text stays on the device. The online route (TTS Server neural voices) exists only for **private customization**, is **not the official recommended route**, and is not what we ship publicly: it needs internet and sends text to a third party.
 
-- **Everyday reading** → iFlytek offline HD: low battery cost, no drops, text never leaves the device
-- **Best possible quality** → switch to TTS Server (online), but the text is sent to a third party
+- **Everyday reading / what we recommend** → iFlytek / MultiTTS offline HD: low battery cost, no drops, text never leaves the device
+- **Private customization only** → TTS Server (online) neural voices: closer to a real person, but text is sent to a third party
 
 Boya Reader remembers the selected voice by name. **If the voice does not match after switching engines, pick it again in the settings** — voice names are not shared between engines.
 

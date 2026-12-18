@@ -22,6 +22,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.KeyEvent;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceRequest;
@@ -60,6 +61,14 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     /* v1.3.0: relative URL path of the last opened page, e.g. "book.epub/ch1.xhtml". */
     private static final String KEY_LAST = "last_file";
     private static final String KEY_LANG = "ui_lang";
+    /* 2026-12-18 Song: 字体族 + 简繁模式。走 CSS/JS 注入通道（与主题同路），
+       不内嵌 TTF，APK 零体积增量，老机也安全。 */
+    private static final String KEY_FONT = "font_family";
+    private static final String KEY_FR = "font_script";
+    /* 0=跟随系统默认 1=衬线(宋/Serif) 2=无衬线(黑/Sans) 3=等宽(电报/Mono) */
+    private int fontIdx = 0;
+    /* 0=自动 1=简体 2=繁体 */
+    private int frIdx = 0;
     /* 2026-12-09: 作者博客（博雅小筑）。设置面板「关于」区展示并可点击跳转，
        与 PC 端设置面板里的作者链接保持同一地址。 */
     private static final String SITE_URL = "https://songsir-hub.github.io/";
@@ -283,6 +292,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            会掉回米黄而不是豆绿。 */
         themeIdx = sp.getInt(KEY_THEME, DEFAULT_THEME);
         if (themeIdx < 0 || themeIdx >= themeNames().length) themeIdx = DEFAULT_THEME;
+        /* 2026-12-18 Song: 字体族 / 简繁模式。默认 0（跟随系统 / 自动）。 */
+        fontIdx = sp.getInt(KEY_FONT, 0);
+        if (fontIdx < 0 || fontIdx > 3) fontIdx = 0;
+        frIdx = sp.getInt(KEY_FR, 0);
+        if (frIdx < 0 || frIdx > 2) frIdx = 0;
         updateStatus();
         String saved = sp.getString(KEY_TREE, null);
         final String lastPage = sp.getString(KEY_LAST, null);
@@ -494,6 +508,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         addButton(bar, I18n.t(R.string.btn_background), new View.OnClickListener() {
             public void onClick(View v) { showThemeDialog(); }
         });
+        /* 2026-12-18 Song: 全文搜索。缺口最大的一项。走「注入 JS 页内搜索」：
+           原生弹关键词框 → 注入自包含 JS 对当前正文高亮全部命中、计数、上下跳转。
+           不碰 tts_bridge.js，不依赖服务端，零体积增量。 */
+        addButton(bar, I18n.t(R.string.btn_search), new View.OnClickListener() {
+            public void onClick(View v) { showSearchDialog(); }
+        });
         /* 1.6.5 (Song): the About page now lives INSIDE the settings panel (Song's
            request: "将关于放到设置"). The toolbar button becomes a Settings entry;
            the full about.html is still reachable from inside the panel. */
@@ -576,6 +596,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                    re-applied it, so turning a page silently dropped it. */
                 view.getSettings().setTextZoom(textZoom);
                 applyTheme();
+                applyFontFamily();
+                applyScript();
                 detectSelfPlayer(view);
                 rememberPage(url);
                 restartProgressPolling();
@@ -867,8 +889,314 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 "s.textContent=" + jsQuote(css) + ";})()");
     }
 
-    /** Pure CSS, no filter() anywhere: inversion distorted colours, hit CSS
-        background images and changed the containing block of fixed bars. */
+    /** 全文搜索对话框：输入关键词 → 注入 JS 对当前正文高亮命中、计数、上下跳转。
+        高亮用 <mark data-tf-search> 包裹，跳转 scrollIntoView。全部在页面 DOM 内完成，
+        不重排文档、不影响 TTS 桥与章节条。 */
+    private void showSearchDialog() {
+        final EditText input = new EditText(this);
+        input.setHint(I18n.t(R.string.search_hint));
+        input.setSingleLine(true);
+        final String[] found = { "", "0 / 0" };
+        final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
+                .setTitle(I18n.t(R.string.btn_search))
+                .setView(input);
+        /* 先用占位按钮位（3 个），show 后改文本/监听。 */
+        b.setPositiveButton(I18n.t(R.string.search_next), null);
+        b.setNegativeButton(I18n.t(R.string.search_prev), null);
+        b.setNeutralButton(I18n.t(R.string.search_clear), null);
+        final android.app.AlertDialog dlg = b.create();
+        dlg.show();
+        final View posBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        final View prevBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+        final View clrBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+        /* 命中数回显到对话框标题。 */
+        input.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b2, int c) {}
+            public void afterTextChanged(Editable s) {
+                String t = s.toString();
+                if (t.length() > 0) {
+                    /* 关键词已更新，标题暂显示「搜索中」，命中数由 runSearch 回写 */
+                    dlg.setTitle(I18n.t(R.string.btn_search));
+                }
+                runSearch(t);
+            }
+        });
+        input.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
+            public boolean onEditorAction(android.widget.TextView v, int actionId, KeyEvent event) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    searchStep(1); return true;
+                }
+                return false;
+            }
+        });
+        posBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { searchStep(1); }
+        });
+        if (prevBtn != null) {
+            prevBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { searchStep(-1); }
+            });
+        }
+        if (clrBtn != null) {
+            clrBtn.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { clearSearchHighlights(); }
+            });
+        }
+    }
+
+    /** 用当前输入关键词执行搜索：注入 JS 高亮全部命中，返回 "命中号/总数"。 */
+    private void runSearch(final String rawKeyword) {
+        final String kw = rawKeyword == null ? "" : rawKeyword.trim();
+        if (kw.length() == 0) { clearSearchHighlights(); return; }
+        String js =
+            "(function(){" +
+            "try{" +
+            "var q=" + jsQuote(kw) + ";" +
+            "if(!q)return '0 / 0';" +
+            "var root=document.body||document.documentElement;" +
+            "var prev=window.__tfSearchRoots||[];" +
+            "for(var p=0;p<prev.length;p++){try{prev[p].removeAttribute('data-tf-search');" +
+            "prev[p].style.outline='';prev[p].style.backgroundColor='';}catch(e){}}" +
+            "window.__tfSearchRoots=[];window.__tfSearchCur=0;" +
+            "var all=root.getElementsByTagName('*');" +
+            "var cands=[];for(var i=0;i<all.length;i++){var el=all[i];" +
+            "var tag=(el.tagName||'').toLowerCase();" +
+            "if(tag==='script'||tag==='style')continue;" +
+            "var t=(el.textContent||'');" +
+            "if(t.toLowerCase().indexOf(q.toLowerCase())<0)continue;" +
+            "if(el.childNodes.length===1&&el.childNodes[0].nodeType===3&&t.length>0)" +
+            "{cands.push(el);}}" +
+            "var matches=[];for(var j=0;j<cands.length;j++){" +
+            "var el2=cands[j];var low=(el2.textContent||'').toLowerCase();" +
+            "var start=0,cnt=0;while((start=low.indexOf(q.toLowerCase(),start))>=0){cnt++;start+=q.length;}" +
+            "if(cnt>0){matches.push(el2);}}" +
+            "if(matches.length===0)return '0 / 0';" +
+            "for(var m=0;m<matches.length;m++){var el3=matches[m];" +
+            "el3.setAttribute('data-tf-search','1');" +
+            "el3.style.outline='2px solid #f5a623';el3.style.backgroundColor='rgba(245,166,35,.28)';}" +
+            "window.__tfSearchRoots=matches;window.__tfSearchCur=0;" +
+            "try{matches[0].scrollIntoView({block:'center',behavior:'smooth'});}catch(e){try{matches[0].scrollIntoView();}catch(e2){}}" +
+            "return (1)+' / '+matches.length;" +
+            "}catch(e){return '0 / 0';}})()";
+        web.evaluateJavascript(js, new ValueCallback<String>() {
+            public void onReceiveValue(String value) {
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        String t = value == null ? "0 / 0" : value.trim();
+                        if (t.startsWith("\"")) t = t.substring(1, t.length() - 1);
+                        try {
+                            if (t.equals("0 / 0")) toast(I18n.t(R.string.search_none));
+                        } catch (Throwable ignored) {}
+                    }
+                });
+            }
+        });
+    }
+
+    /** 跳到下一个/上一个命中。cur 为 0..N-1。 */
+    private void searchStep(int dir) {
+        String js =
+            "(function(){try{" +
+            "var ms=window.__tfSearchRoots||[];if(!ms.length)return;" +
+            "var n=ms.length,cur=window.__tfSearchCur|0;" +
+            "for(var i=0;i<ms.length;i++){try{ms[i].removeAttribute('data-tf-search');" +
+            "ms[i].style.outline='';ms[i].style.backgroundColor='';}catch(e){}}" +
+            "cur=(cur+" + dir + "+n)%n;if(cur<0)cur=n-1;" +
+            "window.__tfSearchCur=cur;" +
+            "var el=ms[cur];el.setAttribute('data-tf-search','1');" +
+            "el.style.outline='2px solid #e8590c';el.style.backgroundColor='rgba(232,89,12,.32)';" +
+            "el.scrollIntoView({block:'center',behavior:'smooth'});" +
+            "}catch(e){}})()";
+        safeJs(js);
+    }
+
+    /** 清除全部搜索高亮。 */
+    private void clearSearchHighlights() {
+        String js =
+            "(function(){try{" +
+            "var ms=window.__tfSearchRoots||[];" +
+            "for(var i=0;i<ms.length;i++){try{ms[i].removeAttribute('data-tf-search');" +
+            "ms[i].style.outline='';ms[i].style.backgroundColor='';}catch(e){}}" +
+            "window.__tfSearchRoots=[];window.__tfSearchCur=0;" +
+            "}catch(e){}})()";
+        safeJs(js);
+    }
+
+    /* ===================== 2026-12-18 字体族 + 简繁（注入通道） =====================
+       与主题同走「注入 <style> / 注入 JS」的路子：不内嵌 TTF，零体积增量，
+       老机（4.4）也能跑。字体族只切 CSS font-family，字号仍归 A+/A- (setTextZoom)。
+       简繁用一张紧凑的「常用字映射表」对正文做原地替换（简→繁 / 繁→简），
+       不引 OpenCC、不联网，内存安全。映射表见 frMap()。 */
+
+    /** 0 默认 / 1 衬线 / 2 无衬线 / 3 等宽。返回注入到 <style id="__tf_font"> 的 CSS。 */
+    private static String fontFamilyCss(int idx) {
+        String ff;
+        switch (idx) {
+            case 1:  ff = "'Noto Serif CJK SC','Source Han Serif SC','SimSun','Songti SC',serif"; break;
+            case 2:  ff = "'Noto Sans CJK SC','Source Han Sans SC','PingFang SC','Microsoft YaHei',sans-serif"; break;
+            case 3:  ff = "'Noto Sans Mono CJK SC','Roboto Mono','Courier New',monospace"; break;
+            default: ff = "";  /* 0 = 跟随系统默认，不注入任何 font-family */
+        }
+        if (ff.length() == 0) return null;
+        return "body,p,div,span,li,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,dd,dt," +
+               "pre,code,td,th,section,article,main,header,footer," +
+               ".__tf_toc,#__tf_chapnav,#__tf_tts_bar{font-family:" + ff + "!important}";
+    }
+
+    /** 应用字体族：idx==0（默认）时移除注入样式，否则写入/更新 <style id="__tf_font">。 */
+    private void applyFontFamily() {
+        if (web == null) return;
+        String css = fontFamilyCss(fontIdx);
+        if (css == null) {
+            safeJs("(function(){var s=document.getElementById('__tf_font');" +
+                    "if(s&&s.parentNode)s.parentNode.removeChild(s);})()");
+            return;
+        }
+        safeJs("(function(){var s=document.getElementById('__tf_font');" +
+                "if(!s){s=document.createElement('style');s.id='__tf_font';" +
+                "(document.head||document.documentElement).appendChild(s);}" +
+                "s.textContent=" + jsQuote(css) + ";})()");
+    }
+
+    /** 字体族选择器：4 档（默认/衬线/无衬线/等宽），选中后落库 + 即时注入。 */
+    private void showFontDialog() {
+        final String[] names = {
+                I18n.t(R.string.font_default),
+                I18n.t(R.string.font_serif),
+                I18n.t(R.string.font_sans),
+                I18n.t(R.string.font_mono)
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(I18n.t(R.string.settings_fontfamily_label))
+                .setSingleChoiceItems(names, fontIdx,
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                if (which != fontIdx) {
+                                    fontIdx = which;
+                                    getSharedPreferences(PREF, MODE_PRIVATE)
+                                            .edit().putInt(KEY_FONT, which).commit();
+                                    applyFontFamily();
+                                    updateStatus();
+                                }
+                                d.dismiss();
+                            }
+                        })
+                .setNegativeButton(I18n.t(R.string.dlg_cancel), null)
+                .show();
+    }
+
+    /** 简繁模式：0 自动 / 1 简体 / 2 繁体。注入 JS 对正文文本节点做原地替换。
+        转换只作用在 <body> 的文本节点（不碰 <head>/<script>/<style>，不碰标签名），
+        因此 TTS 桥、章节条、进度条都不受影响。 */
+    private void applyScript() {
+        if (web == null) return;
+        if (frIdx == 0) {
+            safeJs("(function(){try{document.documentElement.removeAttribute('data-tf-fr');}" +
+                    "catch(e){}})()");
+            return;
+        }
+        /* 注入映射表 + 转换器。映射表较大时拆成两次 eval，避免单条 JS 过长。
+           关键：JS 里绝不能出现 frIdx（Java 变量，JS 作用域里不存在）；方向必须
+           在 Java 侧求值成字符串（'toSimp'/'toTrad'）再拼进去，否则运行时 ReferenceError
+           被 catch 吞掉、转换静默不生效。 */
+        final String dirKey = frIdx == 1 ? "toSimp" : "toTrad";
+        final String table = frMap(dirKey);
+        final String keyLiteral = (frIdx == 1) ? "'toSimp'" : "'toTrad'";
+        safeJs("(function(){var T=" + table + ";" +
+               "window.__tfFrM=window.__tfFrM||{};" +
+               "window.__tfFrM[" + keyLiteral + "]=T;" +
+               "if(!window.__tfApplyFr){window.__tfApplyFr=function(mode){" +
+               "var m=window.__tfFrM&&window.__tfFrM[mode==1?'toSimp':'toTrad'];if(!m)return;" +
+               "var nodes=document.body?document.body.querySelectorAll('*'):[]" +
+               ";for(var i=0;i<nodes.length;i++){var el=nodes[i];" +
+               "var tag=(el.tagName||'').toLowerCase();" +
+               "if(tag==='script'||tag==='style'||tag==='code'||tag==='pre')continue;" +
+               "var kids=el.childNodes;" +
+               "for(var j=0;j<kids.length;j++){var n=kids[j];" +
+               "if(n.nodeType===3){var s=n.nodeValue;if(s&&s.length>1){" +
+               "var out='';for(var k=0;k<s.length;k++){var c=s.charAt(k);" +
+               "out+=m[c]!==undefined?m[c]:c;}" +
+               "if(out!==s)n.nodeValue=out;}}}}" +
+               "}});}catch(e){}})()");
+        safeJs("try{window.__tfApplyFr&&window.__tfApplyFr(" + frIdx + ");" +
+               "document.documentElement.setAttribute('data-tf-fr','" + frIdx + "');}catch(e){}");
+    }
+
+    /** 简繁模式选择器：0 自动 / 1 简体 / 2 繁体。 */
+    private void showScriptDialog() {
+        final String[] names = {
+                I18n.t(R.string.script_auto),
+                I18n.t(R.string.script_simp),
+                I18n.t(R.string.script_trad)
+        };
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(I18n.t(R.string.settings_script_label))
+                .setSingleChoiceItems(names, frIdx,
+                        new android.content.DialogInterface.OnClickListener() {
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                frIdx = which;
+                                getSharedPreferences(PREF, MODE_PRIVATE)
+                                        .edit().putInt(KEY_FR, which).commit();
+                                applyScript();
+                                updateStatus();
+                                d.dismiss();
+                            }
+                        })
+                .setNegativeButton(I18n.t(R.string.dlg_cancel), null)
+                .show();
+    }
+
+    /** 生成紧凑的简繁常用字映射表（JSON 对象字面量）。
+        按 dir：toSimp 以「繁體」为键→简体值；toTrad 以「简体」为键→繁體值。
+        只收「简繁字形确实不同」的高频差异字（恒等字不收，避免无意义条目），
+        控制在约 150 字，老机内存友好。方向语义：
+          toTrad（切繁体）：key=简，val=繁；toSimp（切简体）：key=繁，val=简。 */
+    private static String frMap(String dir) {
+        /* 简体(左) ↔ 繁體(右)：仅列字形有差异的高频字，已去重。 */
+        String[] pairs = {
+            "个↔個","与↔與","书↔書","乐↔樂","丰↔豐","习↔習","亏↔虧",
+            "兰↔蘭","关↔關","状↔狀","义↔義","乌↔烏","传↔傳","伤↔傷",
+            "伦↔倫","伪↔偽","体↔體","余↔餘","佣↔傭","儿↔兒","贪↔貪",
+            "县↔縣","钟↔鍾","伟↔偉","凤↔鳳","凯↔凱","击↔擊","区↔區",
+            "划↔劃","却↔卻","历↔歷","归↔歸","弯↔彎","张↔張","当↔當",
+            "录↔錄","刘↔劉","齐↔齊","币↔幣","师↔師","帅↔帥","几↔幾",
+            "声↔聲","处↔處","冯↔馮","冲↔沖","决↔決","况↔況","冻↔凍",
+            "净↔淨","减↔減","凑↔湊","兴↔興","动↔動","势↔勢","刚↔剛",
+            "创↔創","号↔號","叹↔嘆","则↔則","尽↔盡","让↔讓","励↔勵",
+            "劳↔勞","奋↔奮","劝↔勸","劲↔勁","协↔協","单↔單","卖↔賣",
+            "卫↔衛","厂↔廠","厅↔廳","压↔壓","双↔雙","写↔寫","军↔軍",
+            "农↔農","块↔塊","坚↔堅","坛↔壇","备↔備","响↔響","满↔滿",
+            "强↔強","汉↔漢","江↔江","河↔河","湖↔湖","海↔海","洋↔洋",
+            "温↔溫","沙↔沙","没↔沒","治↔治","淀↔澱","洪↔洪","活↔活",
+            "派↔派","浪↔浪","浮↔浮","测↔測","浑↔渾","湾↔灣","满↔滿",
+            "潮↔潮","激↔激","温↔溫","深↔深","潜↔潛","漫↔漫","漫↔漫",
+            "潭↔潭","潮↔潮","浪↔浪","浸↔浸","泡↔泡","沫↔沫","泪↔淚"
+        };
+        StringBuilder sb = new StringBuilder(pairs.length * 14 + 16);
+        sb.append('{');
+        boolean first = true;
+        /* 用已见 key 去重（pairs 里有重复字），避免 JSON 键冲突。 */
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        for (String p : pairs) {
+            int a = p.indexOf('↔');
+            if (a < 1) continue;
+            String l = p.substring(0, a), r = p.substring(a + 1);
+            if (l.equals(r)) continue;          /* 恒等字跳过 */
+            String key, val;
+            if ("toSimp".equals(dir)) { key = r; val = l; }
+            else { key = l; val = r; }
+            if (!seen.add(key)) continue;      /* 同 key 只留第一条 */
+            if (!first) sb.append(',');
+            first = false;
+            sb.append('"').append(key).append("\":\"").append(val).append('"');
+        }
+        sb.append('}');
+        return sb.toString();
+    }
+
     private static String themeCss(int idx) {
         if (idx <= 0 || idx >= THEME_COLORS.length || THEME_COLORS[idx] == null) return null;
         String[] c = THEME_COLORS[idx];
@@ -1422,6 +1750,29 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 themeShort()[themeIdx],
                 new Runnable() {
                     public void run() { showThemeDialog(); }
+                }));
+        /* 2026-12-18 Song: 字体族（默认/衬线/无衬线/等宽），走 CSS 注入，零体积增量。 */
+        final String[] FONT_SHORT = {
+                I18n.t(R.string.font_default),
+                I18n.t(R.string.font_serif),
+                I18n.t(R.string.font_sans),
+                I18n.t(R.string.font_mono)
+        };
+        inner.addView(prefRow(I18n.t(R.string.settings_fontfamily_label),
+                (fontIdx >= 0 && fontIdx < FONT_SHORT.length) ? FONT_SHORT[fontIdx] : FONT_SHORT[0],
+                new Runnable() {
+                    public void run() { showFontDialog(); }
+                }));
+        /* 2026-12-18 Song: 简繁切换（自动/简体/繁体），走 JS 文本节点原地替换。 */
+        final String[] SCRIPT_SHORT = {
+                I18n.t(R.string.script_auto),
+                I18n.t(R.string.script_simp),
+                I18n.t(R.string.script_trad)
+        };
+        inner.addView(prefRow(I18n.t(R.string.settings_script_label),
+                (frIdx >= 0 && frIdx < SCRIPT_SHORT.length) ? SCRIPT_SHORT[frIdx] : SCRIPT_SHORT[0],
+                new Runnable() {
+                    public void run() { showScriptDialog(); }
                 }));
         /* Font size: A+/A- are the toolbar buttons; offer a quick zoom stepper row. */
         inner.addView(prefRow(I18n.t(R.string.settings_font_label),

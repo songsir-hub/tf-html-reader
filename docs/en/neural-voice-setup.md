@@ -1,6 +1,19 @@
 # Effortless setup: get Microsoft neural voices into Boya Reader
 
-> 2026-11-24 · **Experimental** — read "Risks and fallback" at the end first.
+> 2026-11-24 · **Private/custom route** (needs internet) — read "Risks and fallback" at the end first.
+
+> **2026-12-18 positioning (read first)**: The official Boya Reader releases
+> (PC / Android) treat **no-network, offline** as their core selling point.
+> The officially recommended route is **MultiTTS offline natural voices**
+> (see `multitts-install-guide.md`) plus iFlytek offline HD voices
+> (see `offline-hd-voice-setup.md`) — both fully offline, text stays on device.
+>
+> **This guide (TTS Server + Microsoft neural voices) is for private /
+> custom users only** — it requires installing TTS Server, importing the
+> Microsoft Translator plugin, and **an internet connection** (text is
+> sent to Microsoft). It is not part of the officially recommended route
+> and is not shipped with public releases. If you don't need private
+> customization, skip this page and use the MultiTTS offline voices instead.
 
 ## How it works (one sentence)
 

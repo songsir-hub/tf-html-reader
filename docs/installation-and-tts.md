@@ -2,7 +2,7 @@
 
 > English: [`en/installation-and-tts.md`](en/installation-and-tts.md)
 
-> **注意**：本文是旧的 TTS Server 方案（v1.5.0 时代）。现行的 MultiTTS + 中英4音方案请先看 [`multitts-install-guide.md`](multitts-install-guide.md)。
+> **2026-12-18 定位（必读）**：本文是旧的 TTS Server 方案（v1.5.0 时代），**仅面向私人定制**——需联网、朗读文字会发给语音服务方合成，不属于官方推荐路线。博雅阅读器对外发布版（PC / 安卓）以**不上网、不联网**为核心卖点，官方推荐路线是 **MultiTTS 离线 + 讯飞离线**（完全不联网、文字不出本机）。若你不需要私人定制，现行方案请先看 [`multitts-install-guide.md`](multitts-install-guide.md)。
 
 ## 一、安装阅读器
 

@@ -177,6 +177,14 @@ public class FormatConverter {
         StringBuilder para = new StringBuilder();
         boolean inCode = false;
 
+        /* 2026-12-18 智能分章：先一趟预扫描，识别所有「章节标题行」。
+           命中 ≥2 个才启用分章（单章没有目录意义，避免误伤）；章节行升级为
+           带锚点的 <h2>，文首生成可点目录（复用 __tf_toc 样式 + TTS 桥 toc 点击）。 */
+        boolean chaptersOn = !md && detectTxtChapters(lines);
+        java.util.List<String> tocTitles = new java.util.ArrayList<String>();
+        java.util.List<String> tocAnchors = new java.util.ArrayList<String>();
+        int chapSeq = 0;
+
         for (int i = 0; i < lines.length; i++) {
             String ln = lines[i];
             String t = ln.trim();
@@ -190,6 +198,19 @@ public class FormatConverter {
             if (inCode) { body.append(escapeHtml(ln)).append('\n'); continue; }
 
             if (t.length() == 0) { flushPara(body, para); continue; }
+
+            /* 章节标题行：flush 当前段，输出带锚点的 <h2>，并记入目录。 */
+            if (chaptersOn && !md && isTxtChapterLine(t)) {
+                flushPara(body, para);
+                chapSeq++;
+                String anchor = txtChapterAnchor(chapSeq);
+                tocAnchors.add(anchor);
+                tocTitles.add(t.length() > 24 ? t.substring(0, 24) + "…" : t);
+                body.append("<h2 id=\"").append(anchor)
+                    .append("\" style=\"margin-top:1.6em\">")
+                    .append(escapeHtml(t)).append("</h2>");
+                continue;
+            }
 
             if (md) {
                 if (t.startsWith("######") || t.startsWith("#####") || t.startsWith("####")
@@ -223,14 +244,77 @@ public class FormatConverter {
         if (inCode) body.append("</pre>");
         flushPara(body, para);
 
+        /* 分章启用且章节 ≥2：在 <h1> 之后插入可点目录。__tf_toc 样式在
+           SHELL_CSS 已定义，TTS 桥的 bindTocClicks() 负责点击跳锚点。 */
+        if (chaptersOn && tocAnchors.size() >= 2) {
+            StringBuilder toc = new StringBuilder();
+            toc.append("<nav class=\"__tf_toc\" data-tf-toc=\"1\">");
+            for (int k = 0; k < tocAnchors.size(); k++) {
+                toc.append("<a href=\"#").append(tocAnchors.get(k)).append("\">")
+                   .append(escapeHtml(tocTitles.get(k))).append("</a>");
+            }
+            toc.append("</nav>");
+            int cut = body.indexOf("</h1>");
+            if (cut >= 0) {
+                body.insert(cut + "</h1>".length(), toc.toString());
+            }
+        }
+
         String html = shellHead(title) + body + shellFoot();
         return cap(html);
+    }
+
+    /** 预扫描：判断该 TXT 是否值得分章（命中章节模式 ≥2 次）。 */
+    private static boolean detectTxtChapters(String[] linesArr) {
+        int hits = 0;
+        for (int i = 0; i < linesArr.length; i++) {
+            if (isTxtChapterLine(linesArr[i].trim())) {
+                hits++;
+                if (hits >= 2) return true;
+            }
+        }
+        return false;
     }
 
     private static void flushPara(StringBuilder body, StringBuilder para) {
         if (para.length() == 0) return;
         body.append("<p>").append(para).append("</p>");
         para.setLength(0);
+    }
+
+    /* ===================== 2026-12-18 TXT 智能分章 =====================
+       无章节标记的长 TXT 现在被当成「一整页」，没有目录、不能跳章。这里做
+       启发式章节识别：命中下列模式的短行升级为带锚点的 <h2 id> 小节标题，
+       文首生成一份可点目录（复用 __tf_toc 样式 + TTS 桥的 toc 点击回退）。
+       只认「明显是章节」的行，避免误伤正文里的短句：
+         - 中文：第X章 / 第X节 / 第X回 / 第X卷 / 第X部分 / 第X幕
+         - 英文：Chapter N（含 "chapter 12"）
+         - 全角/半角数字、中文数字都接受
+       判定「短行」：trim 后 ≤ 30 字，或整行就是「第X…标题」且 ≤ 40 字。 */
+    private static final java.util.regex.Pattern TXT_CHAPTER_PATTERNS =
+        java.util.regex.Pattern.compile(
+            "^(?:第\\s*[0-9一二三四五六七八九十百千两〇零]+\\s*" +
+            "(?:章|节|回|卷|部分|幕|编)" +
+            "|[Cc]hapter\\s*\\d+|" +
+            "第\\s*\\d+\\s*[部卷章节回幕]|" +
+            "(?:上|中|下)\\s*册)" +
+            "(?:\\s*[:：].*)?$",
+            java.util.regex.Pattern.UNICODE_CASE);
+
+    /** 该行的 trim 文本是否像一个章节标题（短 + 命中章节模式）。 */
+    private static boolean isTxtChapterLine(String t) {
+        if (t == null) return false;
+        String s = t.trim();
+        if (s.length() < 1 || s.length() > 40) return false;
+        /* 去掉行内 Markdown 标记再匹配（md 文件可能写 "## 第一章"）。 */
+        String bare = s.replaceFirst("^[#>\\-*\\s]+", "");
+        if (TXT_CHAPTER_PATTERNS.matcher(bare).matches()) return true;
+        return false;
+    }
+
+    /** 生成锚点 id，保证同页内唯一。 */
+    private static String txtChapterAnchor(int n) {
+        return "tf-txchap-" + n;
     }
 
     /** Minimal inline markdown: **bold**, *italic*, `code`, [text](url). */

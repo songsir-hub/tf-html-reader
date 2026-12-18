@@ -1,6 +1,6 @@
 # Boya Reader v1.5.0 · installation and neural-voice setup
 
-> **Note**: this is the old TTS Server route (from the v1.5.0 era). For the current MultiTTS Chinese-English 4-voice route, see [`../multitts-install-guide.md`](../multitts-install-guide.md) (中文) or [`multitts-install-guide.md`](multitts-install-guide.md) (English) first.
+> **Positioning (2026-12-18, must-read)**: this is the old TTS Server route (from the v1.5.0 era), **for private customization only** — it requires internet and sends the text to a third-party voice service, so it is **not the official recommended route**. Boya Reader's public releases (PC / Android) lead with **no internet / offline**; the official recommendation is the **MultiTTS offline + iFlytek offline** route (fully offline, text never leaves the device). If you don't need private customization, for the current route see [`../multitts-install-guide.md`](../multitts-install-guide.md) (中文) or [`multitts-install-guide.md`](multitts-install-guide.md) (English) first.
 
 ## 1. Install the reader
 
