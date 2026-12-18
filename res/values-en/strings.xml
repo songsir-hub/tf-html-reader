@@ -22,8 +22,8 @@
     <string name="err_no_books">Books folder not found at the storage root; create it and restart</string>
     <string name="err_server_start">Local server failed to start: </string>
     <string name="status_open_mode">Open with · </string>
-    <string name="btn_pick_dir">Choose folder</string>
-    <string name="btn_catalog">Contents</string>
+    <string name="btn_pick_dir">Library</string>
+    <string name="btn_catalog">File</string>
     <string name="btn_read">Read aloud</string>
     <string name="btn_stop">Stop</string>
     <string name="btn_note">Notes</string>
