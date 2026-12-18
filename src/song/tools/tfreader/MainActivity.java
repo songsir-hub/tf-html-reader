@@ -1087,7 +1087,10 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     /** 字体族选择器：4 档（默认/衬线/无衬线/等宽），选中后落库 + 即时注入。 */
-    private void showFontDialog() {
+    private void showFontDialog() { showFontDialog(null); }
+
+    /** valueView 非空时选中后立即回写设置面板那一行的显示（修复静态快照不同步）。 */
+    private void showFontDialog(final TextView valueView) {
         final String[] names = {
                 I18n.t(R.string.font_default),
                 I18n.t(R.string.font_serif),
@@ -1106,6 +1109,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                                     applyFontFamily();
                                     updateStatus();
                                 }
+                                if (valueView != null && which >= 0 && which < names.length)
+                                    valueView.setText(names[which]);
                                 d.dismiss();
                             }
                         })
@@ -1127,31 +1132,50 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
            关键：JS 里绝不能出现 frIdx（Java 变量，JS 作用域里不存在）；方向必须
            在 Java 侧求值成字符串（'toSimp'/'toTrad'）再拼进去，否则运行时 ReferenceError
            被 catch 吞掉、转换静默不生效。 */
-        final String dirKey = frIdx == 1 ? "toSimp" : "toTrad";
-        final String table = frMap(dirKey);
-        final String keyLiteral = (frIdx == 1) ? "'toSimp'" : "'toTrad'";
-        safeJs("(function(){var T=" + table + ";" +
-               "window.__tfFrM=window.__tfFrM||{};" +
-               "window.__tfFrM[" + keyLiteral + "]=T;" +
-               "if(!window.__tfApplyFr){window.__tfApplyFr=function(mode){" +
-               "var m=window.__tfFrM&&window.__tfFrM[mode==1?'toSimp':'toTrad'];if(!m)return;" +
-               "var nodes=document.body?document.body.querySelectorAll('*'):[]" +
-               ";for(var i=0;i<nodes.length;i++){var el=nodes[i];" +
-               "var tag=(el.tagName||'').toLowerCase();" +
-               "if(tag==='script'||tag==='style'||tag==='code'||tag==='pre')continue;" +
-               "var kids=el.childNodes;" +
-               "for(var j=0;j<kids.length;j++){var n=kids[j];" +
-               "if(n.nodeType===3){var s=n.nodeValue;if(s&&s.length>1){" +
-               "var out='';for(var k=0;k<s.length;k++){var c=s.charAt(k);" +
-               "out+=m[c]!==undefined?m[c]:c;}" +
-               "if(out!==s)n.nodeValue=out;}}}}" +
-               "}});}catch(e){}})()");
-        safeJs("try{window.__tfApplyFr&&window.__tfApplyFr(" + frIdx + ");" +
-               "document.documentElement.setAttribute('data-tf-fr','" + frIdx + "');}catch(e){}");
+        /* 2026-12-18 修复（用户报"选繁体还是简体"）：旧注入 JS 有两处硬错——
+           ① 结尾 "}});}catch(e){}})()" 的 catch 没有配对 try、IIFE 括号错乱，整段被
+              WebView 静默丢弃（Node --check 实测 SyntaxError: Unexpected token ')'）；
+           ② 转换是原地替换、不可逆，切回自动/简体时原文已被覆盖，无法还原。
+           重写为：首次转换前把原文存到 window.__tfFrSrc（以节点为键），每次切换都
+           从「原文」用当前方向的表重新生成。结构严格 IIFE + try/catch，node --check 校验。 */
+        final String simpTable = frMap("toSimp");
+        final String tradTable = frMap("toTrad");
+        String js =
+            "(function(){" +
+            "try{" +
+            "window.__tfFrM={toSimp:" + simpTable + ",toTrad:" + tradTable + "};" +
+            "if(!window.__tfFrSrc){window.__tfFrSrc=[];}" +
+            "if(!window.__tfApplyFr){window.__tfApplyFr=function(mode){" +
+            "var map=mode===1?window.__tfFrM.toSimp:(mode===2?window.__tfFrM.toTrad:null);" +
+            "var nodes=document.body?document.body.querySelectorAll('*'):[];" +
+            "for(var i=0;i<nodes.length;i++){" +
+            "var el=nodes[i];var tag=(el.tagName||'').toLowerCase();" +
+            "if(tag==='script'||tag==='style'||tag==='code'||tag==='pre')continue;" +
+            "var kids=el.childNodes;" +
+            "for(var j=0;j<kids.length;j++){" +
+            "var n=kids[j];if(n.nodeType!==3)continue;" +
+            "var cur=n.nodeValue;if(!cur||cur.length<1)continue;" +
+            "if(n.__tfFrOrig===undefined)n.__tfFrOrig=cur;" +
+            "var src=n.__tfFrOrig;var out=src;" +
+            "if(map){out='';for(var k=0;k<src.length;k++){" +
+            "var c=src.charAt(k);out+=(map[c]!==undefined?map[c]:c);}}" +
+            "if(out!==cur)n.nodeValue=out;" +
+            "}}}};" +
+            "}catch(e){}" +
+            "})()";
+        safeJs(js);
+        /* 调用也包成 IIFE，避免裸 try 语句在部分 WebView 上的解析差异。 */
+        safeJs("(function(){try{" +
+               "if(window.__tfApplyFr)window.__tfApplyFr(" + frIdx + ");" +
+               "document.documentElement.setAttribute('data-tf-fr','" + frIdx + "');" +
+               "}catch(e){}})()");
     }
 
     /** 简繁模式选择器：0 自动 / 1 简体 / 2 繁体。 */
-    private void showScriptDialog() {
+    private void showScriptDialog() { showScriptDialog(null); }
+
+    /** valueView 非空时选中后立即回写设置面板那一行的显示（修复退出后显示旧值）。 */
+    private void showScriptDialog(final TextView valueView) {
         final String[] names = {
                 I18n.t(R.string.script_auto),
                 I18n.t(R.string.script_simp),
@@ -1167,6 +1191,8 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                                         .edit().putInt(KEY_FR, which).commit();
                                 applyScript();
                                 updateStatus();
+                                if (valueView != null && which >= 0 && which < names.length)
+                                    valueView.setText(names[which]);
                                 d.dismiss();
                             }
                         })
@@ -1194,11 +1220,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
             "劳↔勞","奋↔奮","劝↔勸","劲↔勁","协↔協","单↔單","卖↔賣",
             "卫↔衛","厂↔廠","厅↔廳","压↔壓","双↔雙","写↔寫","军↔軍",
             "农↔農","块↔塊","坚↔堅","坛↔壇","备↔備","响↔響","满↔滿",
-            "强↔強","汉↔漢","江↔江","河↔河","湖↔湖","海↔海","洋↔洋",
-            "温↔溫","沙↔沙","没↔沒","治↔治","淀↔澱","洪↔洪","活↔活",
-            "派↔派","浪↔浪","浮↔浮","测↔測","浑↔渾","湾↔灣","满↔滿",
-            "潮↔潮","激↔激","温↔溫","深↔深","潜↔潛","漫↔漫","漫↔漫",
-            "潭↔潭","潮↔潮","浪↔浪","浸↔浸","泡↔泡","沫↔沫","泪↔淚"
+            "强↔強","汉↔漢","温↔溫","没↔沒","淀↔澱","测↔測",
+            "浑↔渾","湾↔灣","潜↔潛","泪↔淚","边↔邊","过↔過","还↔還",
+            "进↔進","远↔遠","连↔連","达↔達","运↔運","这↔這","里↔裡",
+            "为↔為","从↔從","对↔對","关↔關","发↔發","现↔現","实↔實",
+            "说↔說","话↔話","语↔語","读↔讀","写↔寫","书↔書","学↔學",
+            "电↔電","视↔視","觉↔覺","听↔聽","声↔聲","时↔時","间↔間"
         };
         StringBuilder sb = new StringBuilder(pairs.length * 14 + 16);
         sb.append('{');
@@ -1788,22 +1815,24 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 I18n.t(R.string.font_sans),
                 I18n.t(R.string.font_mono)
         };
+        final TextView[] fontVal = new TextView[1];
         inner.addView(prefRow(I18n.t(R.string.settings_fontfamily_label),
                 (fontIdx >= 0 && fontIdx < FONT_SHORT.length) ? FONT_SHORT[fontIdx] : FONT_SHORT[0],
                 new Runnable() {
-                    public void run() { showFontDialog(); }
-                }));
+                    public void run() { showFontDialog(fontVal[0]); }
+                }, fontVal));
         /* 2026-12-18 Song: 简繁切换（自动/简体/繁体），走 JS 文本节点原地替换。 */
         final String[] SCRIPT_SHORT = {
                 I18n.t(R.string.script_auto),
                 I18n.t(R.string.script_simp),
                 I18n.t(R.string.script_trad)
         };
+        final TextView[] scriptVal = new TextView[1];
         inner.addView(prefRow(I18n.t(R.string.settings_script_label),
                 (frIdx >= 0 && frIdx < SCRIPT_SHORT.length) ? SCRIPT_SHORT[frIdx] : SCRIPT_SHORT[0],
                 new Runnable() {
-                    public void run() { showScriptDialog(); }
-                }));
+                    public void run() { showScriptDialog(scriptVal[0]); }
+                }, scriptVal));
         /* Font size: A+/A- are the toolbar buttons; offer a quick zoom stepper row. */
         inner.addView(prefRow(I18n.t(R.string.settings_font_label),
                 I18n.t(R.string.status_zoom) + textZoom,
@@ -2037,6 +2066,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     private View prefRow(final String label, String value, final Runnable action) {
+        return prefRow(label, value, action, null);
+    }
+
+    /** valueOut 非空时把 value TextView 回填进去，供选择后即时刷新显示用。 */
+    private View prefRow(final String label, String value, final Runnable action,
+                         final TextView[] valueOut) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -2055,6 +2090,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         val.setText(value);
         val.setTextSize(13f);
         val.setTextColor(0xFF6B5A2F);
+        if (valueOut != null && valueOut.length > 0) valueOut[0] = val;
         row.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 try { action.run(); } catch (Throwable ignored) {}
