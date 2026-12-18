@@ -893,33 +893,58 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         高亮用 <mark data-tf-search> 包裹，跳转 scrollIntoView。全部在页面 DOM 内完成，
         不重排文档、不影响 TTS 桥与章节条。 */
     private void showSearchDialog() {
-        final EditText input = new EditText(this);
+        /* 标题行：「搜索」+ 右上角关闭叉号（2026-12-18 用户要求：搜索框要有显式退出）。
+           用 setCustomTitle 放一条横向条：左边标题文本、右边 ✕ 按钮，✕ 点击即关闭对话框。 */
+        final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this);
+        final android.widget.LinearLayout top = new android.widget.LinearLayout(this);
+        top.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.view.ViewGroup.MarginLayoutParams m = new android.view.ViewGroup.MarginLayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        m.setMargins(dp(16), dp(10), dp(16), 0);
+        top.setLayoutParams(m);
+        final android.widget.TextView title = new android.widget.TextView(this);
+        title.setText(I18n.t(R.string.btn_search));
+        title.setTextSize(17);
+        title.setTextColor(0xFF8a6a2f);
+        android.widget.LinearLayout.LayoutParams tl = new android.widget.LinearLayout.LayoutParams(
+                0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        top.addView(title, tl);
+        final android.widget.TextView close = new android.widget.TextView(this);
+        close.setText("✕");
+        close.setTextSize(18);
+        close.setTextColor(0xFF6b5c48);
+        close.setPadding(dp(14), dp(4), dp(4), dp(4));
+        top.addView(close, new android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        b.setCustomTitle(top);
+        final android.widget.EditText input = new android.widget.EditText(this);
         input.setHint(I18n.t(R.string.search_hint));
         input.setSingleLine(true);
-        final String[] found = { "", "0 / 0" };
-        final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this)
-                .setTitle(I18n.t(R.string.btn_search))
-                .setView(input);
-        /* 先用占位按钮位（3 个），show 后改文本/监听。 */
-        b.setPositiveButton(I18n.t(R.string.search_next), null);
-        b.setNegativeButton(I18n.t(R.string.search_prev), null);
-        b.setNeutralButton(I18n.t(R.string.search_clear), null);
-        final android.app.AlertDialog dlg = b.create();
+        input.setPadding(dp(16), dp(8), dp(16), 0);
+        final android.app.AlertDialog dlg = b
+                .setView(input)
+                .setPositiveButton(I18n.t(R.string.search_next), null)
+                .setNegativeButton(I18n.t(R.string.search_prev), null)
+                .setNeutralButton(I18n.t(R.string.search_clear), null)
+                .create();
         dlg.show();
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                clearSearchHighlights();
+                dlg.dismiss();
+            }
+        });
         final View posBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
         final View prevBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
         final View clrBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
-        /* 命中数回显到对话框标题。 */
+        /* 命中数回显到对话框标题行（不覆盖 ✕ 的布局）。 */
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
             public void onTextChanged(CharSequence s, int a, int b2, int c) {}
             public void afterTextChanged(Editable s) {
-                String t = s.toString();
-                if (t.length() > 0) {
-                    /* 关键词已更新，标题暂显示「搜索中」，命中数由 runSearch 回写 */
-                    dlg.setTitle(I18n.t(R.string.btn_search));
-                }
-                runSearch(t);
+                runSearch(s.toString());
             }
         });
         input.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
@@ -1229,6 +1254,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     private static String jsQuote(String s) {
         return "'" + s.replace("\\", "\\\\").replace("'", "\\'")
                       .replace("\r", "").replace("\n", "\\n") + "'";
+    }
+
+    /** dp → px。供搜索框等自定义 UI 用（2026-12-18 加）。 */
+    private int dp(int v) {
+        return (int) (v * getResources().getDisplayMetrics().density);
     }
 
     private byte[] readAsset(String name) {
