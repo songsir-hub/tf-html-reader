@@ -1,5 +1,23 @@
 # 更新日志 / Changelog
 
+## 1.6.9 (2026-12-18)
+
+**中文**
+
+- **全文搜索**：工具栏新增「搜索」按钮，弹出原生输入框；对当前页面高亮全部命中、显示命中计数、上下跳转、一键清除。纯本地 DOM 操作，不依赖网络、不改动 TTS 桥。
+- **TXT 智能分章**：纯文本（非 Markdown）在检测到 ≥2 个「第X章/节/回/卷/部/幕/编、Chapter N、上下册」式章节行时，自动把章节行升级为带锚点的小节标题，并在文首生成一份可点目录，方便长文跳读。
+- **字体选择**：设置面板新增「字体」档（默认 / 衬线 / 无衬线 / 等宽），注入 CSS `font-family` 切换，全部走系统内置字体，**APK 零体积增量**。
+- **繁简转换**：设置面板新增「简繁」档（自动 / 简体 / 繁体），用一张离线常用字映射表对正文做原地替换，不联网、不引第三方库；只改正文文本节点，不影响标签、代码块与 TTS。
+- **音色定位澄清**：对外发布一律以「不上网、不联网」为卖点；**官方推荐路线是 MultiTTS 离线 + 讯飞离线高清**，TTS Server 微软神经音色仅面向私人定制（需联网、文本发给服务方），不随发布版提供。
+
+**English**
+
+- **Full-text search**: a new toolbar "Search" button opens a native input box; highlights every match in the current page, shows the hit count, jumps up/down, and clears in one tap. Pure local DOM work — no network, no TTS-bridge changes.
+- **Smart TXT chapters**: a plain-text (non-Markdown) book that shows ≥2 chapter lines like "第X章/节/回/卷/部/幕/编", "Chapter N" or "上/中/下册" gets those lines promoted to anchored section headings, plus a clickable table of contents at the top for long-form navigation.
+- **Font picker**: a new "Font" setting (Default / Serif / Sans / Mono) swaps CSS `font-family` using built-in system fonts, with **zero APK size increase**.
+- **Simplified/Traditional toggle**: a new "Script" setting (Auto / Simplified / Traditional) converts body text in place with an offline common-character map — no network, no third-party library; it only rewrites text nodes and leaves tags, code blocks and TTS untouched.
+- **Voice-route clarification**: public releases all lead with "no network / offline"; the **officially recommended route is MultiTTS offline + iFlytek offline HD**, while TTS Server's Microsoft neural voices are for private customization only (needs internet, text sent to the provider) and are not shipped with public builds.
+
 ## 1.6.7 (2026-12-09)
 
 **中文**
