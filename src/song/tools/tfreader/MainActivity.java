@@ -918,7 +918,7 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         input.setSingleLine(true);
         /* 2026-12-19 修复：原未设字号 → 继承系统默认 18sp，与标题 17sp 不一致、
            且默认下划线背景线压字切字。这里统一字号并去掉默认下划线。 */
-        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15, null);
+        input.setTextSize(15f);
         input.setBackground(null);
         input.setPadding(dp(4), dp(6), dp(4), dp(6));
         final android.app.AlertDialog dlg = b
