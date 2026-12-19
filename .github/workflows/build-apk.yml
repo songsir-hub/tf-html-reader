@@ -74,6 +74,9 @@ jobs:
       - name: Voice/language fallback (2026-12-10 neural English voice fix)
         run: python3 tests/verify_voice_lang_fallback.py src/song/tools/tfreader/TtsBridge.java assets/tts_bridge.js
 
+      - name: TTS engine identity + non-MultiTTS hint (2026-12-19 ColorOS Athena)
+        run: node tests/verify_engine_b.js
+
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
