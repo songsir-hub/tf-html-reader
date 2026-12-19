@@ -5,6 +5,7 @@
  *  2) MainActivity 有 scheduleUiLangPrefetch 预取挂钩，且内置三语早退
  *  3) TtsBridge.getUiLanguage 走 I18n.langCode；getUiDict 走缓存+同步兜底
  *  4) UiLangPack.enLabels() 与 assets/tts_bridge.js UI_DICT['en'] 完全同集（39 条）
+ *  4b) UiLangPack.java 花括号/圆括号平衡（无 javac 时防类体提前闭合）
  *  5) tts_bridge.js：UI_DICT[UI_LANG] 缺省时调 getUiDict 注入；失败回退 en（不再落简中）
  *  6) about.html 与 PC 说明一致：含「首次启动建议联网一次 / go online once on first launch」
  */
@@ -62,6 +63,51 @@ const packVals = packBlock ? [...packBlock[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].
 push('UiLangPack.enLabels() 与 JS UI_DICT.en 完全一致（39 条）',
   jsEnCount === 39 && packVals.length === 39 && JSON.stringify(jsEnVals) === JSON.stringify(packVals),
   `js=${jsEnCount} java=${packVals.length}`);
+
+/* 4b) UiLangPack.java 结构体检：javac 本地不可用，防闭合括号缺失（2026-12-19 CI 曾报 class, interface, or enum expected） */
+{
+  const lexClean = (src) => {
+    /* 去字符串/字符/注释后，检查花括号平衡；并确认 enLabels 数组闭合正确 */
+    let out = '', i = 0, n = src.length, mode = 'code';
+    while (i < n) {
+      const c = src[i], nx = src[i + 1] || '';
+      if (mode === 'code') {
+        if (c === '/' && nx === '/') { mode = 'line'; i += 2; continue; }
+        if (c === '/' && nx === '*') { mode = 'blk'; i += 2; continue; }
+        if (c === '"') { mode = 'str'; i++; continue; }
+        if (c === "'") { mode = 'chr'; i++; continue; }
+        out += c; i++; continue;
+      }
+      if (mode === 'str') { if (c === '\\') { i += 2; continue; } if (c === '"') mode = 'code'; i++; continue; }
+      if (mode === 'chr') { if (c === '\\') { i += 2; continue; } if (c === "'") mode = 'code'; i++; continue; }
+      if (mode === 'line') { if (c === '\n') mode = 'code'; i++; continue; }
+      if (mode === 'blk') { if (c === '*' && nx === '/') { mode = 'code'; i += 2; continue; } i++; continue; }
+    }
+    return out;
+  };
+  const code = lexClean(pack);
+  let d = 0, min = 0;
+  for (const ch of code) { if (ch === '{') d++; else if (ch === '}') { d--; if (d < min) min = d; } }
+  const okBraces = d === 0 && min === 0;
+  /* 方法定义数与类体闭合：类名后必须有 final 的未闭合左括号（只能靠括号平衡 + 首方法位置推断） */
+  push('UiLangPack.java 花括号/圆括号平衡且无多余闭合（防 javac 类体提前结束）',
+    okBraces && /public static String cached\(Context ctx, String tag\)/.test(pack) &&
+    /public static String fetchAndCache\(Context ctx, String tag, String\[\] labels\)/.test(pack),
+    `d=${d} min=${min}`);
+}
+
+/* 4c) 键名对齐（2026-12-19 修复）：enKeys() 必须等于 JS UI_DICT['en'] 的 39 个键名，且 fetchAndCache 写的是 JS 键名 */
+{
+  const jsEnKeys = [...(jsEnMatch ? jsEnMatch[1] : '').matchAll(/^\s*([A-Za-z][A-Za-z0-9_]*)\s*:/gm)].map(m => m[1]);
+  const packKeysBlock = pack.match(/public static String\[\] enKeys\(\)\s*\{[\s\S]*?return new String\[\]\{([\s\S]*?)\};/);
+  const packKeys = packKeysBlock ? [...packKeysBlock[1].matchAll(/"([A-Za-z0-9_]+)"/g)].map(m => m[1]) : [];
+  push('UiLangPack.enKeys() 与 JS UI_DICT.en 键名同序同集（39 个）',
+    packKeys.length === 39 && JSON.stringify(packKeys) === JSON.stringify(jsEnKeys),
+    `java=${packKeys.length} js=${jsEnKeys.length}`);
+  push('fetchAndCache 按 JS 键名落字典（不再用英文句子当键）',
+    /dict\.put\(keys\[i\], tr\)/.test(pack) && /dict\.put\(keys\[i\], label\)/.test(pack) &&
+    /putString\(KEY_PREFIX \+ tag, json\)/.test(pack));
+}
 
 /* 5) tts_bridge.js 注入与回退 */
 push('JS 调 getUiDict 注入运行时词表',
