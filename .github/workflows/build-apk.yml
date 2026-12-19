@@ -53,6 +53,9 @@ jobs:
       - name: Three-language UI parity verification
         run: node tests/verify_i18n.js
 
+      - name: Full-language (follow-system) menu verification
+        run: node tests/verify_lang_full.js
+
       - name: API-19 legacy TTS fallback verification
         run: node tests/verify_legacy_tts.js
 
