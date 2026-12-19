@@ -40,18 +40,20 @@ for (const k of ["['zh', 'en', 'seq']"]) {
   const n = js.split(k).length - 1;
   assert.ok(n >= 3, `seq must be enumerated in every session loop (found ${n})`);
 }
-/* 2026-12-08 (Song): "read in order" is now pinned to the CHAPTER HEAD -- it must
-   ALWAYS start at chunks[0] (the chapter title), never from a stale active chunk
-   or the first visible line. The old behaviour (continue from activeChunk, else
-   firstVisible) made manually-jumped chapters resume mid-body, which Song found
-   confusing. So the assertions below now require the head-pinned start. */
-assert.ok(/s\.idx = 0;\s*\n\s*s\.nextIdx = 0;/.test(js) &&
-          /S\.seq\.idx = idx;\s*\n\s*S\.seq\.nextIdx = idx;/.test(js) === false,
-  '__tfReadAll must pin the sequential start to the head, not a stale index');
-assert.ok(/s\.idx = 0;/.test(js) && /begin\('seq', false\);/.test(js),
-  'head-pinned start: s.idx=0 then begin() fills the queue from chunks[0]');
+/* 2026-12-08 (Song): "read in order" is pinned to the CHAPTER HEAD when there is
+   no break point -- a fresh entry must start at chunks[0] (the chapter title),
+   never from a stale active chunk or the first visible line.
+   2026-12-19 (Song): 但「停止 → 朗读」要续读：stopAll 记下 stopPos 断点，
+   __tfReadAll 有断点时从断点继续，没有断点（首次 / 自然读完）才从章头开始。 */
+assert.ok(/var resume = \(stopPos > 0 && stopPos < s\.chunks\.length\) \? stopPos : 0;/.test(js),
+  '__tfReadAll must consume the stopPos break point (resume after stop)');
+assert.ok(/s\.idx = resume;/.test(js) && /s\.nextIdx = resume;/.test(js),
+  'resume from break point: s.idx/s.nextIdx = resume');
+assert.ok(/stopPos = 0;/.test(js), 'break point must be cleared after it is consumed');
+assert.ok(/begin\('seq', false\);/.test(js),
+  'begin(seq) fills the queue from the chosen start');
 assert.ok(!/var idx = act \? findSeqIdx\(act\) : firstVisibleChunkIdx\(\);/.test(js),
-  'the old active/first-visible start must be gone from __tfReadAll');
+  'no active/first-visible start in __tfReadAll');
 assert.ok(!/_seqLangs/.test(js), 'legacy zh-then-en bucketing is back');
 assert.ok(!/_isSeq|advanceSequence/.test(js), 'legacy sequence hand-off is back');
 /* firstVisibleChunkIdx still EXISTS (taps/bookmarks use it) but __tfReadAll no
