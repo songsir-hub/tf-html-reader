@@ -38,6 +38,9 @@ jobs:
       - name: DOCX TOC verification (incl. Word Ctrl-click TOC)
         run: python3 tests/verify_docx_toc.py
 
+      - name: DOCX XML entity decode verification (PC &quot; bug regression guard)
+        run: python3 tests/verify_docx_entities.py
+
       - name: Single-tap TOC jump + Back-to-TOC verification
         run: node tests/verify_toc_click.js
 
