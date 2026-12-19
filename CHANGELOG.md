@@ -1,5 +1,17 @@
 # 更新日志 / Changelog
 
+## 1.6.18 (2026-12-19)
+
+**中文**
+
+- **菜单语言全语种离线内置**：朗读栏菜单内置简体中文、繁體中文、English、日本語、한국어、Français、Deutsch、Español、Português、हिन्दी、Русский、العربية 十二种语言。系统语言命中其一即显示对应语言，全部离线可用，不再联网翻译也不缓存译文；不在十二语种内的系统语言（如泰语）回退 English，不再回落到简体中文。
+- **手动可选**：设置里仍可手动指定 简体中文 / English / 繁體中文，「跟随系统」项保留。
+
+**English**
+
+- **Twelve built-in UI languages, fully offline**: the reading-bar menu now ships Simplified Chinese, Traditional Chinese, English, Japanese, Korean, French, German, Spanish, Portuguese, Hindi, Russian and Arabic. When the system language matches one of them, its interface is used — no online translation and no cached dictionaries. Other system languages (e.g. Thai) fall back to English instead of Simplified Chinese.
+- **Manual choice** remains: Simplified Chinese / English / Traditional Chinese in Settings, plus "Follow system".
+
 ## 1.6.17 (2026-12-19)
 
 **中文**
