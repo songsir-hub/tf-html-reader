@@ -45,6 +45,13 @@ public class TtsBridge {
     /* True only when the device actually has a TTS engine we can use. Cheap API-19
        boxes often ship none at all, so the reading UI must not be shown there. */
     private volatile boolean enginePresent = false;
+    /* 2026-12-19 Song: 读取到的当前默认引擎包名（initEngine 绑定后回填）。 */
+    private volatile String boundEnginePkg = "";
+    private volatile String boundEngineLabel = "";
+    /** 2026-12-19 Song: 实际绑定到的引擎是否 MultiTTS（离线神经音色来源）。
+        看 getDefaultEngine() 的实际结果，不看 tts_default_synth（系统禁用后
+        该设置可能仍指向 MultiTTS，但 bind 已回落到讯飞）。 */
+    private volatile boolean multiTtsBound = false;
     /* API-19 compatibility flag. speak(String,int,Bundle,String), getVoices(),
        setVoice() and Voice were all added in API 21. On Android 4.4 a working
        engine (e.g. 讯飞语音引擎 3.0) can still speak, but calling those methods
@@ -130,10 +137,13 @@ public class TtsBridge {
     /** 2026-12-16 Song: 创建/重建 TextToSpeech 绑定（构造函数与掉线自愈共用）。 */
     private void initEngine() {
         try {
+            /* 2026-12-19 Song: 绑定后回填当前引擎包名（getDefaultEngine 返回实际
+               绑定的引擎；settings 里的 tts_default_synth 可能已失效，仅作兜底）。 */
             tts = new TextToSpeech(act.getApplicationContext(), new TextToSpeech.OnInitListener() {
                 public void onInit(int status) {
                     if (status == TextToSpeech.SUCCESS) {
                         ready = true;
+                        try { updateBoundEngineInfo(); } catch (Throwable ignored) {}
                         boolean wasRestart = pendingRestart;
                         pendingRestart = false;
                         /* Warm the engine up so getVoices() returns the full set on
@@ -156,6 +166,7 @@ public class TtsBridge {
                            只有真正有在途会话且 waiting 为空时才需要 JS 补发。 */
                         try {
                             final String js = "if(window.__tfRefreshVoices)window.__tfRefreshVoices();"
+                                    + (!isMultiTtsBound() ? "if(window.__tfNotMultiTts)window.__tfNotMultiTts();" : "")
                                     + (wasRestart && !replayed
                                         ? "if(window.__tfEngineReady)window.__tfEngineReady();" : "");
                             act.runOnUiThread(new Runnable() {
@@ -241,6 +252,41 @@ public class TtsBridge {
         doSpeak(id, text, lang, (float) rate);
     }
 
+    /** 2026-12-19 Song: 读当前引擎身份。先用 getDefaultEngine()（Android 8+，
+        实际绑定到的引擎）；老 API 或异常时回退到 settings 的 tts_default_synth。
+        同时取包标签作显示名（查不到就用包名）。best effort，失败不抛。 */
+    private void updateBoundEngineInfo() {
+        String pkg = null;
+        try {
+            if (tts != null) pkg = tts.getDefaultEngine();
+        } catch (Throwable ignored) {}
+        if (pkg == null || pkg.length() == 0) {
+            try {
+                pkg = android.provider.Settings.Secure.getString(
+                        act.getContentResolver(), "tts_default_synth");
+            } catch (Throwable ignored) {}
+        }
+        if (pkg == null) pkg = "";
+        boundEnginePkg = pkg;
+        String label = pkg;
+        if (pkg.length() > 0) {
+            try {
+                android.content.pm.PackageManager pm = act.getPackageManager();
+                android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                CharSequence cs = pm.getApplicationLabel(ai);
+                if (cs != null && cs.length() > 0) label = cs.toString();
+            } catch (Throwable ignored) {}
+        }
+        boundEngineLabel = label;
+        multiTtsBound = pkg.toLowerCase(Locale.US).startsWith("org.nobody.multitts");
+    }
+
+    /** 2026-12-19 Song: 当前是否 MultiTTS 引擎（本机离线神经音色来源）。 */
+    private boolean isMultiTtsBound() {
+        String p = boundEnginePkg == null ? "" : boundEnginePkg.toLowerCase(Locale.US);
+        return p.startsWith("org.nobody.multitts");
+    }
+
     /** Real system voices, grouped by language in the injected reading bar. */
     @JavascriptInterface
     public String getVoices() {
@@ -273,10 +319,14 @@ public class TtsBridge {
                        语义不变：离线模式关→全列；开→只列本机引擎的 voice（逐个判断）。 */
                     for (Voice v : vs) {
                         if (offlineOnly && !isLocalVoice(v)) continue;
+                        /* 2026-12-19 Song: 跳过空名与 MultiTTS 的 NOT_SET 哨兵音色
+                           （OPPO 实测下拉里会多出一项 NOT_SET，选中没声音）。 */
+                        String vnm = v.getName();
+                        if (vnm == null || vnm.length() == 0 || "NOT_SET".equals(vnm)) continue;
                         JSONObject o = new JSONObject();
-                        o.put("name", v.getName());
+                        o.put("name", vnm);
                         o.put("lang", v.getLocale() == null ? "" : v.getLocale().toString());
-                        o.put("voiceURI", v.getName());
+                        o.put("voiceURI", vnm);
                         o.put("localService", true);
                         arr.put(o);
                     }
@@ -664,6 +714,7 @@ public class TtsBridge {
                                 Voice pick = null;        /* ① locale 明确一致 */
                                 Voice undeclared = null;  /* ② locale 为空，认用户的选择 */
                                 for (Voice v : vs) {
+                                    if ("NOT_SET".equals(v.getName())) continue; /* 2026-12-19: 哨兵占位 */
                                     if (!override.equals(v.getName())) continue;
                                     Locale vl = v.getLocale();
                                     boolean localeEmpty = (vl == null || vl.getLanguage() == null
@@ -969,6 +1020,62 @@ public class TtsBridge {
         hide the reading UI instead of letting every tap fail silently. */
     @JavascriptInterface
     public boolean isEnginePresent() { return enginePresent; }
+
+    /** 2026-12-19 Song: 引擎身份查询（「音色下拉为何只剩语种码」的判据来源）。
+        返回 JSON：{pkg, label, multi, usable}。不可用时返回空包名。 */
+    @JavascriptInterface
+    public String getEngineInfo() {
+        JSONObject o = new JSONObject();
+        try {
+            String pkg = boundEnginePkg == null ? "" : boundEnginePkg;
+            String label = boundEngineLabel == null ? "" : boundEngineLabel;
+            o.put("pkg", pkg);
+            o.put("label", label.length() > 0 ? label : pkg);
+            o.put("multi", isMultiTtsBound());
+            /* usable：当前绑定引擎还有没有音色可列（voices 非空）。 */
+            boolean usable = false;
+            try {
+                if (!LEGACY && ready && tts != null) {
+                    Set<Voice> vs = tts.getVoices();
+                    usable = vs != null && !vs.isEmpty();
+                }
+            } catch (Throwable ignored) {}
+            o.put("usable", usable);
+        } catch (Throwable ignored) {}
+        return o.toString();
+    }
+
+    /** 2026-12-19 Song: 打开系统「文字转语音」设置页。OPPO/ColorOS 只认厂商专属
+        action com.android.settings.TTS_SETTINGS（普通 TTS_SETTINGS 会被带到
+        Settings 首页）；先试厂商 action，再退回标准 action，最后退回应用详情页。 */
+    @JavascriptInterface
+    public void openTtsSettings() {
+        act.runOnUiThread(new Runnable() {
+            public void run() {
+                boolean ok = false;
+                String[] actions = new String[] {
+                        "com.android.settings.TTS_SETTINGS",
+                        "android.settings.TTS_SETTINGS"
+                };
+                for (int i = 0; i < actions.length && !ok; i++) {
+                    try {
+                        android.content.Intent it = new android.content.Intent(actions[i]);
+                        it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(it);
+                        ok = true;
+                    } catch (Throwable ignored) {}
+                }
+                if (!ok) {
+                    try {
+                        android.content.Intent it = new android.content.Intent(
+                                android.provider.Settings.ACTION_SETTINGS);
+                        it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                        act.startActivity(it);
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+    }
 
     /** Does ANY TextToSpeech engine exist on this device? Asked synchronously via
         the PackageManager, which works on API 19 (unlike getEngines(), which is
