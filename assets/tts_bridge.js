@@ -604,6 +604,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
      be undefined for the first session and silently skip the auto-collapse. */
   var barCollapsed = false;
   var barUserPinned = false;
+  var stopPos = 0;   /* 2026-12-19: 停止时的 seq 进度；__tfReadAll 续读用，取后清零。 */
 
   /* Restore the reading setup (voice + speed) saved by the native bridge. TTS
      Server voices are engine-provided, so the saved name is only applied by the
@@ -676,8 +677,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
   function stopAll() {
     killEngine();
-    S.zh.idx = 0; S.en.idx = 0; S.seq.idx = 0;
-    S.zh.nextIdx = 0; S.en.nextIdx = 0; S.seq.nextIdx = 0;
+    /* 2026-12-19 Song: 停止后按「朗读」要续读，而不是从章头重来。
+       旧版这里把 idx/nextIdx 一律清零 → 顶部工具栏「停止」后再按「朗读」
+       永远从第一句开始。改为只记断点、不清位置：stopPos 记下 seq 当前
+       进度；等用户按「朗读」（__tfReadAll）时由 consumeStopPos 取走并续读。
+       自然读完（finish/finishDefault）与切页（新页面重新 init）不受影响。 */
+    try {
+      if (S.seq.idx > 0) stopPos = S.seq.idx;
+    } catch (e) {}
     clearMark(S.zh); clearMark(S.en); clearMark(S.seq);
     render(); notifyState();
     applyScreenLock();
@@ -782,7 +789,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
        exercise: give the text the screen). A user who expanded the bar by hand
        keeps it expanded — setBarCollapsed respects barUserPinned via the
        byUser flag, and here we are not the user. */
-    if (!barUserPinned) setBarCollapsed(true, false);
+    if (!barUserPinned && !dominantLang()) setBarCollapsed(true, false);
     var s = S[lang];
     if (!s.chunks.length) { applyScreenLock(); return; }
     if (fromStart || s.idx >= s.chunks.length) s.idx = 0;
@@ -1339,6 +1346,29 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
     if (cur) { try { sel.value = cur; } catch (e) {} }
   }
 
+  /* 2026-12-19 Song: 单语种文章（某语种内容占比 > 85%）的朗读条不显示
+     「读中文 / 读英文 / 顺序朗读」这些语种会话行——对单语文章它们多余，
+     只是占屏幕；那个「读中文」下的暂停按钮还容易误导（以为点了会暂停）。
+     判断按字符数加权，而不是句数：避免"一句超长英文 + 很多短中文句"被
+     误判成双语。多语文章仍显示原样（双语交替阅读需要它们）。 */
+  var SINGLE_LANG_RATIO = 0.85;
+  function dominantLang() {
+    var total = 0, by = { 'zh-CN': 0, other: 0 }, i, k;
+    var seq = (S.seq.chunks && S.seq.chunks.length) ? S.seq.chunks
+            : ((S.zh.chunks || []).concat(S.en.chunks || []));
+    for (i = 0; i < seq.length; i++) {
+      var ch = seq[i], n = (ch.text || '').length;
+      if (!n) continue;
+      total += n;
+      var loc = ch.lang || 'zh-CN';
+      if (loc === 'zh-CN') by['zh-CN'] += n; else by.other += n;
+    }
+    if (total < 24) return 'zh-CN';
+    if (by['zh-CN'] / total >= SINGLE_LANG_RATIO) return 'zh-CN';
+    if (by.other / total >= SINGLE_LANG_RATIO) return 'other';
+    return '';   /* 双语 */
+  }
+
   function buildBar() {
     if (pageHasOwnTts()) return false;
     if (document.body && document.body.getAttribute('data-tf-dir') === '1') return false;
@@ -1365,16 +1395,21 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
             '<button type="button" id="__tf_notes_btn" class="__tf_scoff">' + UI_TXT.btnNote + '</button></div>';
 
     var keys = ['zh', 'en'];
+    var singleLang = dominantLang();
     for (var k = 0; k < keys.length; k++) {
       var lang = keys[k];
       if (!S[lang].chunks.length) continue;
+      /* 2026-12-19 Song: 单语种文章不显示语种会话行（读中文/暂停等）。
+         顶栏已有「朗读」可一键起读；暂停用顶栏「停止」即可。 */
+      if (singleLang) continue;
       html += '<div class="__tf_sess" data-lang="' + lang + '">' +
         '<button type="button" class="__tf_play">' + sessLabel(lang) + '</button>' +
         '<span class="__tf_prog"><i></i></span>' +
         '<button type="button" class="__tf_stop">' + LABEL[lang].stop + '</button>' +
         '<span class="__tf_now"></span></div>';
     }
-    if (S.seq.chunks.length) {
+    /* seq 行同理：单语种下「顺序朗读」也冗余（顶栏「朗读」就是按序读全文），隐藏。 */
+    if (S.seq.chunks.length && !singleLang) {
       html += '<div class="__tf_sess" data-lang="seq">' +
         '<button type="button" class="__tf_play">' + UI_TXT.seqPlay + '</button>' +
         '<span class="__tf_prog"><i></i></span>' +
@@ -1478,6 +1513,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   function setBarCollapsed(on, byUser) {
     var bar = document.getElementById('__tf_tts_bar');
     if (!bar) return;
+    /* 2026-12-19 Song: 单语种文章没有会话行可折叠（折叠后整条只剩 ▴ 抓手，
+       控制行被隐藏）。所以单语种始终不折叠。 */
+    if (on && dominantLang()) on = false;
     if (byUser) barUserPinned = true;
     if (barCollapsed === on) { layoutBar(); return; }
     barCollapsed = on;
@@ -1751,6 +1789,29 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
 
   /* ===================== 5. public hooks for the Java layer ===================== */
   window.__tfStopAll = function () { stopAll(); };
+  /* 2026-12-19 Song: Java 侧 TTS 绑定掉线重建（restartEngine）成功后的回调。
+     重建期间在念的那句被 Java 丢弃（见 TtsBridge.restartEngine），JS 侧
+     watchdog 还在等超时 → 听感是"卡住一段"。这里立刻把当前 head 重发一遍，
+     不等 watchdog（也不增加 _stuckMap 计数，因为这是引擎恢复不是卡死）。
+     ★ 防双发：Java 只有 wasRestart && waiting 为空才回调本钩子；重建窗口
+     里 JS 若已重新发过（`__tfGoneWhileDead` 记到同一个 head.id），本钩子
+     就不再发第二遍；否则「Java waiting 重放 + 本钩子补发」= 同一句念两遍。 */
+  window.__tfEngineReady = function () {
+    try {
+      var keys = ['zh', 'en', 'seq'], i;
+      for (i = 0; i < keys.length; i++) {
+        var s = S[keys[i]];
+        if (!s.playing || !s.queue.length) continue;
+        clearStuck(s);
+        var h = s.queue[0];
+        var u = makeUtt(s, h.idx);
+        h.id = u._id;
+        synth.speak(u);
+        armWatchdog(s);
+        return;
+      }
+    } catch (e) {}
+  };
   window.__tfStart = function (lang) {
     var key = lang === 'en' ? 'en' : 'zh';
     if (barReady) { begin(key, true); return; }
@@ -1789,9 +1850,14 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
        wherever the previous chapter's active chunk mapped into the new queue --
        i.e. mid-body or a few sentences in, which Song found confusing. Single-tap
        on a specific sentence (__tfStart) still reads from that sentence; only the
-       "read the whole page / order" entry is pinned to the head now. */
-    s.idx = 0;
-    s.nextIdx = 0;
+       "read the whole page / order" entry is pinned to the head now.
+       2026-12-19 Song: 但「停止→朗读」要续读。stopAll 记下的断点 stopPos
+       在这里被取走：有断点 → 从断点重开（顶栏停止后再按朗读，接着念）；
+       没有断点（自然读完 / 首次进入）→ 仍从章头开始。 */
+    var resume = (stopPos > 0 && stopPos < s.chunks.length) ? stopPos : 0;
+    stopPos = 0;
+    s.idx = resume;
+    s.nextIdx = resume;
     begin('seq', false);
   };
   /* Legacy shim: old pages (and the v1.5.0 guards) still call these names. */
@@ -1818,6 +1884,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
   }
   function finishDefault() {
     var active = S.zh.playing ? S.zh : (S.en.playing ? S.en : (S.seq.playing ? S.seq : null));
+    /* 2026-12-19: 自然读完不是「停止」，不应留下续读断点。否则读完后再按
+       朗读会被当成"从断点续读"而续在一个越界/末尾位置。同时给 finishDefault
+       的出口把断点清掉（下面的 stopAll 也会走，但那是切页路径）。 */
+    stopPos = 0;
     /* Auto-advance only for the sequential (whole-book) session, and only when
        it genuinely reached the end (idx past the last chunk). */
     if (active === S.seq && S.seq.idx >= (S.seq.chunks.length || 0)) {
