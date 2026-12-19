@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## 1.6.17 (2026-12-19)
+
+**中文**
+
+- **菜单语言全语种跟随系统**：启动时读取系统语言。简体中文、English、繁體中文为内置；其余语种（如日本語）在首次启动时联网把朗读栏菜单文案逐条译成系统语言，结果存入本机缓存，之后离线也直接复用。翻译未成（未联网、超时或失败）则界面以英文兜底，不会回落到简体中文。
+- **手动可选**：设置里仍可手动指定 简体中文 / English / 繁體中文，"跟随系统"选项会标出当前系统语种名（如「跟随系统（日本語）」）。
+- **说明已更新**：关于页提示——非中英系统环境，建议首次启动时联网一次，以便生成并缓存系统语言的菜单译文。
+
+**English**
+
+- **Menu language follows the system, for any language**: the system language is read at start-up. Simplified Chinese, English and Traditional Chinese are built in; for any other language (e.g. Japanese) the reading-bar menu labels are translated one by one on first launch, saved to a local cache and reused offline afterwards. If translation fails (no network, timeout or error) the UI falls back to English — never to Simplified Chinese.
+- **Manual choice kept**: Settings still lets you pick 简体中文 / English / 繁體中文; the "Follow system" option shows the current system language name (e.g. "Follow system (日本語)").
+- **About page updated**: on systems that are neither Chinese nor English, a note suggests going online once on first launch so the menu translations can be fetched and cached.
+
 ## 1.6.16 (2026-12-19)
 
 **中文**
