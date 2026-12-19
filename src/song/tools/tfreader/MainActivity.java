@@ -270,6 +270,9 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         tts = new TtsBridge(this, web, this);
         web.addJavascriptInterface(tts, "AndroidTts");
         ttsAvailable = tts.isEnginePresent();
+        /* 2026-12-19 全语言（A 方案）：系统语言不是简中/英文/繁中时，
+           后台预取 39 条朗读栏文案译文进缓存（首次联网一次即可）。 */
+        scheduleUiLangPrefetch();
 
         try {
             server = new LocalHttpServer(getContentResolver(), index, zips,
@@ -321,6 +324,25 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         } else {
             showFirstRunGuide();
         }
+    }
+
+    /** 2026-12-19 全语言（A 方案）：系统语言非简中/英文/繁中时，
+     *  后台把 JS 朗读栏 39 条英文基准文案翻成系统语言并缓存到 SharedPreferences。
+     *  内置三语不触发；失败静默（WebView 回退英文）。 */
+    private void scheduleUiLangPrefetch() {
+        try {
+            final String setting = getSharedPreferences(PREF, MODE_PRIVATE).getString(KEY_LANG, "");
+            final String tag = I18n.langCode(this, setting);
+            if ("en".equals(tag) || "zh-CN".equals(tag) || "zh-TW".equals(tag)) return;
+            if (UiLangPack.cached(this, tag).length() > 0) return;
+            final String[] labels = UiLangPack.enLabels();
+            final android.content.Context appCtx = getApplicationContext();
+            new Thread(new Runnable() {
+                public void run() {
+                    try { UiLangPack.fetchAndCache(appCtx, tag, labels); } catch (Throwable ignored) {}
+                }
+            }, "ui-lang-prefetch").start();
+        } catch (Throwable ignored) {}
     }
 
     /** Resolve a display name for a content:// or file:// Uri. */    private String displayNameOf(Uri u) {
@@ -796,8 +818,21 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
 
     private void showLanguageDialog() {
         final String[] codes = { "", "zh-CN", "en", "zh-TW" };
+        /* 2026-12-19 全语言：系统语言非中英/繁中时，「跟随系统」后面标注当前系统语种名，
+           让用户知道默认会显示什么语言（如 跟随系统（日本語））。 */
+        String followName = I18n.t(R.string.lang_follow_system);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                java.util.Locale loc = java.util.Locale.getDefault();
+                String sysTag = I18n.tagOf(loc);
+                if (!"zh-CN".equals(sysTag) && !"en".equals(sysTag) && !"zh-TW".equals(sysTag)) {
+                    String disp = loc.getDisplayLanguage(loc);
+                    if (disp != null && disp.length() > 0) followName = followName + " (" + disp + ")";
+                }
+            }
+        } catch (Throwable ignored) {}
         final String[] names = {
-                I18n.t(R.string.lang_follow_system),
+                followName,
                 I18n.t(R.string.lang_simplified),
                 I18n.t(R.string.lang_english),
                 I18n.t(R.string.lang_traditional)
