@@ -8,7 +8,7 @@
 
 ## 1. What the result looks like
 
-- A fixed toolbar at the top: **"Play from start" button + speed dropdown (0.75×/1×/1.25×/1.5×/2×)**.
+- A fixed toolbar at the top: **"Play from start" button + speed dropdown (0.8×/1.0×/1.25×/1.5×/1.75×/2.0×/3.0×, default 2.0×)**.
 - A **fixed chapter navigation bar at the bottom**: `◀ Previous` ｜ `☰ Contents` ｜ `Next ▶`. Switch chapters without scrolling back to the top; `Contents` scrolls smoothly back to the top list; first/last chapter disables the corresponding button.
 - Below is a list of cards; each card = one audio clip + optional source text / translation.
 - **Tap a card to play it**; "Play from start" plays through the list in order, auto-advancing when a clip ends.
