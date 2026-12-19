@@ -28,7 +28,52 @@ public final class UiLangPack {
     private static final String PREF = "tf_reader";
     private static final String KEY_PREFIX = "ui_lang_dict_";
 
-    /** JS 朗读栏 39 条英文基准文案（与 assets/tts_bridge.js UI_DICT['en'] 同键同序）。 */
+    /** JS 朗读栏 39 条的键名（与 assets/tts_bridge.js UI_DICT['en'] 同键同序）。 */
+    public static String[] enKeys() {
+        return new String[]{
+            "playZh",
+            "pause",
+            "resume",
+            "restart",
+            "stop",
+            "done",
+            "stateReading",
+            "stateStopped",
+            "optAuto",
+            "groupZh",
+            "groupOther",
+            "labelSpeed",
+            "labelVoice",
+            "labelExpand",
+            "blackout",
+            "blackoutOn",
+            "blackoutTitle",
+            "sessions",
+            "seqPlay",
+            "btnNote",
+            "addBm",
+            "addHl",
+            "exportHl",
+            "saved",
+            "noSel",
+            "bmList",
+            "hlList",
+            "empty",
+            "jump",
+            "del",
+            "close",
+            "resumed",
+            "exportFail",
+            "exportTitle",
+            "bookLabel",
+            "timeLabel",
+            "hlEmpty",
+            "langZh",
+            "langEn"
+        };
+    }
+
+    /** JS 朗读栏 39 条英文基准文案（与 UI_DICT['en'] 同序）。 */
     public static String[] enLabels() {
         return new String[]{
             "Read Chinese",
@@ -85,22 +130,25 @@ public final class UiLangPack {
         } catch (Throwable t) { return ""; }
     }
 
-    /** 同步联网翻译并缓存。返回缓存 JSON 或 ""（失败）。须在后台线程调用。 */
+    /** 同步联网翻译并缓存。返回 {JS键: 译文} JSON 或 ""（失败）。须在后台线程调用。 */
     public static String fetchAndCache(Context ctx, String tag, String[] labels) {
         if (ctx == null || tag == null || tag.length() == 0 || labels == null || labels.length == 0) return "";
         String target = tag.split("-")[0].toLowerCase();
         if ("en".equals(target) || "zh".equals(target)) return "";
+        String[] keys = enKeys();
+        int n = Math.min(labels.length, keys.length);
         JSONObject dict = new JSONObject();
         int ok = 0, fail = 0;
-        for (String label : labels) {
+        for (int i = 0; i < n; i++) {
+            String label = labels[i];
             if (label == null || label.length() == 0) continue;
             String tr = translateOne(label, "en", target);
             try {
                 if (tr != null && tr.length() > 0) {
-                    dict.put(label, tr);
+                    dict.put(keys[i], tr);
                     ok++;
                 } else {
-                    dict.put(label, label);
+                    dict.put(keys[i], label);
                     fail++;
                 }
             } catch (Throwable ignored) { fail++; }
@@ -110,9 +158,10 @@ public final class UiLangPack {
         if (ok == 0) return "";
         if (fail * 20 > (ok + fail)) return ""; // 失败超 5%，不缓存半成品
         try {
+            String json = dict.toString();
             SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
-            sp.edit().putString(KEY_PREFIX + tag, dict.toString()).commit();
-            return dict.toString();
+            sp.edit().putString(KEY_PREFIX + tag, json).commit();
+            return json;
         } catch (Throwable t) { return ""; }
     }
 
