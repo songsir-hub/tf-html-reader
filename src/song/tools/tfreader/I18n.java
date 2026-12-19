@@ -5,12 +5,11 @@ import android.content.Context;
 import java.util.Locale;
 
 /** v1.5.0: runtime UI language. 2026-12-19: full-language (follow system) support.
- *  Menu text has built-in Simplified Chinese / English / Traditional Chinese
- *  resource sets. For any other system language (Japanese, German...) the
- *  WebView bar asks the native layer for a translated 39-label dictionary
- *  (fetched once over HTTP and cached in SharedPreferences). When offline or
- *  on failure the WebView falls back to English; native dialogs keep the
- *  built-in resource set so the phone never shows blanks. */
+ *  The twelve built-in languages (Simplified Chinese / English / Traditional
+ *  Chinese / Japanese / Korean / French / German / Spanish / Portuguese /
+ *  Hindi / Russian / Arabic) live as static dictionaries in assets/tts_bridge.js
+ *  and res/values-*; no translation is ever fetched at runtime. Any other
+ *  system language falls back to English. */
 public final class I18n {
     private static Context app;
     private I18n() {}
