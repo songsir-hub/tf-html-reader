@@ -36,9 +36,11 @@ strs = read(STRINGS)
 
 # ---- 1. Full-text search ----
 check("toolbar 有搜索按钮", "btn_search" in main and "showSearchDialog" in main)
-check("runSearch 注入 JS 高亮命中", "runSearch" in main and "data-tf-search" in main)
-check("searchStep 上/下跳转", "searchStep" in main and "__tfSearchRoots" in main)
+check("runSearch 注入 JS 词级 mark 高亮", "runSearch" in main and "tf-hl" in main and "createTreeWalker" in main)
+check("searchStep 上/下跳转", "searchStep" in main and "tf-cur" in main)
 check("clearSearchHighlights 清高亮", "clearSearchHighlights" in main)
+check("搜索条为顶部紧凑 Dialog（不遮挡正文）", "Gravity.TOP" in main and "new android.app.Dialog(this)" in main)
+check("搜索命中常驻 mark（不再整段描边）", "data-tf-search" not in main)
 check("搜索字符串资源", "search_hint" in strs and "search_found" in strs and "search_none" in strs)
 
 # ---- 2. TXT 智能分章 ----
