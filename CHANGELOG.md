@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## 1.6.16 (2026-12-19)
+
+**中文**
+
+- **单语文章隐藏语种朗读行**：按字符数加权判定，某语种内容 ≥85% 即视为单语文章，「读中文 / 读英文 / 顺序朗读」行连同其暂停按钮一起隐藏（顶栏「朗读」照常可用）；单语文章朗读条不再折叠（否则只剩 ▴ 抓手）。
+- **停止后朗读续读**：顶栏「停止」记下顺序朗读断点，再按「朗读」从断点续读，不再回到章头；自然读完不留断点。
+- **修复断续重复（引擎重建）**：TTS 绑定掉线重建时，把在途 id 全记取消并清空等待队列，旧引擎的 onDone 不再冒充完成；重建后 waiting 重放与 JS 补发只走一条，防止同一句念两遍。
+
+**English**
+
+- **Hide language rows on single-language texts**: weighted by character count, a text whose dominant language is ≥85% is treated as single-language; the "Read Chinese / Read English / Read in order" rows and their pause button are hidden (top-bar "Read" still works). Single-language reading bars no longer fold (which would leave only the ▴ grip).
+- **Resume after Stop**: Stop remembers the sequential-reading break point; pressing Read resumes from it instead of restarting the chapter. Finishing a chapter naturally leaves no break point.
+- **Fix stutter/repeat on engine restart**: on TTS binding loss the in-flight ids are marked cancelled and the waiting queue cleared so stale onDone cannot pose as completion; after rebuild only one of (Java waiting replay / JS re-speak) fires, so the same sentence is never read twice.
+
 ## 1.6.13 (2026-12-18)
 
 **中文**
