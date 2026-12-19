@@ -167,6 +167,7 @@
   var SOFT_PUNCT = '\u3001\uFF0C\u002C';
 var UI_LANG = 'zh-CN';
 try { if (window.AndroidTts && typeof window.AndroidTts.getUiLanguage === 'function') { UI_LANG = window.AndroidTts.getUiLanguage() || 'zh-CN'; } } catch (e) {}
+/* 2026-12-19 全语言（A 方案）：系统语言不是 zh-CN/en/zh-TW 时，原生侧注入译文词表。 */
 var UI_DICT = {
   'zh-CN': {
     playZh: "读中文",
@@ -293,6 +294,20 @@ var UI_DICT = {
   },
 };
 var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['zh-CN'];
+/* 全语言：原生侧给的运行时译文（JSON 串）注入 UI_DICT[UI_LANG]；拿不到则英文回退。 */
+try {
+  if (!UI_DICT[UI_LANG] && window.AndroidTts && typeof window.AndroidTts.getUiDict === 'function') {
+    var _ud = window.AndroidTts.getUiDict();
+    if (_ud && _ud.length > 2) {
+      var _p = JSON.parse(_ud);
+      var _base = UI_DICT['en'] || {};
+      var _m = {};
+      for (var _k in _base) { if (Object.prototype.hasOwnProperty.call(_base, _k)) _m[_k] = (_p[_k] !== undefined && _p[_k] !== null && _p[_k] !== '') ? _p[_k] : _base[_k]; }
+      UI_DICT[UI_LANG] = _m;
+    }
+  }
+} catch (e) {}
+if (!UI_DICT[UI_LANG]) { /* 非中英系统且无译文：回退英文（A 方案约定），不留在简体中文 */ try { UI_TXT = UI_DICT['en'] || UI_DICT['zh-CN']; } catch (e2) {} }
 
   var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
   var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×', '3.0×'];
