@@ -431,23 +431,6 @@ public class TtsBridge {
         return I18n.langCode(act, setting);
     }
 
-    /** 2026-12-19 全语言（A 方案）：返回当前系统语言对应的 39 条 JS 栏译文 JSON 串；
-     *  无缓存（内置三语 / 翻译尚未完成 / 失败）返回空串，JS 侧自行回退英文。 */
-    @JavascriptInterface
-    public String getUiDict() {
-        try {
-            String tag = getUiLanguage();
-            if ("en".equals(tag) || "zh-CN".equals(tag) || "zh-TW".equals(tag)) return "";
-            String cached = UiLangPack.cached(act, tag);
-            if (cached != null && cached.length() > 0) return cached;
-            /* 首次启动：缓存尚未写入时（后台预取还在跑/刚完成）同步抓一次。
-             * 本方法在 JS 注入阶段只调一次，最长等待约 8 秒；超时即返回空串，
-             * JS 侧回退英文，下次启动会读到已落盘的缓存。 */
-            String got = UiLangPack.fetchAndCache(act, tag, UiLangPack.enLabels());
-            return got == null ? "" : got;
-        } catch (Throwable t) { return ""; }
-    }
-
     /* ===== 2026-12-01: reading state store (P0 resume / P1 bookmarks / P2 highlights) =====
        A single string-keyed store inside the existing tf_reader preferences.
        The JS layer owns the JSON format; native code only persists opaque text.
