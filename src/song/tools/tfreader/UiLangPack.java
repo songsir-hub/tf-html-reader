@@ -71,7 +71,6 @@ public final class UiLangPack {
             "Chinese",
             "English"
         };
-    };
     }
 
     /** 该 tag 是否已有缓存词典 JSON（非空对象）。 */
