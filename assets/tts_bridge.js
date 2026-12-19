@@ -99,6 +99,28 @@
     return [];
   }
 
+  /* 2026-12-19 Song: 当前 TTS 引擎身份 {pkg,label,multi,usable}。
+     系统禁用第三方引擎（ColorOS Athena 禁用 MultiTTS）后默认引擎会回落到
+     讯飞，下拉里就变成 zh/en/ru/jgo 之类的语种码——这是"音色选择有问题"
+     的根因。native 侧 getEngineInfo() 给出引擎包名，供 UI 判别并给出提示。 */
+  function engineInfo() {
+    try {
+      var s = window.AndroidTts && window.AndroidTts.getEngineInfo;
+      if (typeof s === 'function') {
+        var o = JSON.parse(window.AndroidTts.getEngineInfo() || '{}');
+        if (o && typeof o === 'object') return o;
+      }
+    } catch (e) {}
+    return null;
+  }
+  function openTtsSettings() {
+    try {
+      if (window.AndroidTts && typeof window.AndroidTts.openTtsSettings === 'function') {
+        window.AndroidTts.openTtsSettings();
+      }
+    } catch (e) {}
+  }
+
   var synth = {
     speaking: false, pending: false, paused: false, onvoiceschanged: null,
     getVoices: function () { return nativeVoices().slice(); },
@@ -183,6 +205,8 @@ var UI_DICT = {
     groupOther: "其他 / Other",
     labelSpeed: "语速 / Speed",
     labelVoice: "音色 / Voice",
+    engineWarn: "当前音色引擎：{engine}（非离线神经引擎，音色下拉只剩语种码）",
+    btnTtsSettings: "去系统 TTS 设置",
     labelExpand: "展开朗读控制 / 双击正文也可切换",
     blackout: "后台播放",
     blackoutOn: "后台播放 ✓",
@@ -224,6 +248,8 @@ var UI_DICT = {
     groupOther: "Other",
     labelSpeed: "Speed",
     labelVoice: "Voice",
+    engineWarn: "Voice engine: {engine} (not the offline neural engine — voice list shows language codes only)",
+    btnTtsSettings: "Open TTS settings",
     labelExpand: "Show reading controls / or double-tap the text",
     blackout: "Background playback",
     blackoutOn: "Background playback ✓",
@@ -265,6 +291,8 @@ var UI_DICT = {
     groupOther: "其他 / Other",
     labelSpeed: "語速 / Speed",
     labelVoice: "音色 / Voice",
+    engineWarn: "當前音色引擎：{engine}（非離線神經引擎，音色下拉只剩語種碼）",
+    btnTtsSettings: "去系統 TTS 設定",
     labelExpand: "展開朗讀控制 / 雙擊正文也可切換",
     blackout: "後台播放",
     blackoutOn: "後台播放 ✓",
@@ -306,6 +334,8 @@ var UI_DICT = {
     groupOther: "その他",
     labelSpeed: "速度",
     labelVoice: "声",
+    engineWarn: "音声エンジン：{engine}（オフライン神経エンジンではありません）",
+    btnTtsSettings: "TTS 設定を開く",
     labelExpand: "読み上げコントロールを表示 / またはテキストをダブルタップ",
     blackout: "バックグラウンド再生",
     blackoutOn: "バックグラウンド再生 ✓",
@@ -347,6 +377,8 @@ var UI_DICT = {
     groupOther: "기타",
     labelSpeed: "속도",
     labelVoice: "목소리",
+    engineWarn: "음성 엔진: {engine} (오프라인 신경 엔진 아님)",
+    btnTtsSettings: "TTS 설정 열기",
     labelExpand: "읽기 컨트롤 표시 / 또는 텍스트 두 번 탭",
     blackout: "배경 재생",
     blackoutOn: "배경 재생 ✓",
@@ -388,6 +420,8 @@ var UI_DICT = {
     groupOther: "Autres",
     labelSpeed: "Vitesse",
     labelVoice: "Voix",
+    engineWarn: "Moteur vocal : {engine} (pas le moteur neuronal hors-ligne)",
+    btnTtsSettings: "Ouvrir les paramètres TTS",
     labelExpand: "Afficher les contrôles de lecture / ou double-touchez le texte",
     blackout: "Lecture en arrière-plan",
     blackoutOn: "Lecture en arrière-plan ✓",
@@ -429,6 +463,8 @@ var UI_DICT = {
     groupOther: "Sonstige",
     labelSpeed: "Tempo",
     labelVoice: "Stimme",
+    engineWarn: "Sprach-Engine: {engine} (nicht die Offline-Neural-Engine)",
+    btnTtsSettings: "TTS-Einstellungen öffnen",
     labelExpand: "Leseelemente anzeigen / oder Text doppelt antippen",
     blackout: "Wiedergabe im Hintergrund",
     blackoutOn: "Wiedergabe im Hintergrund ✓",
@@ -470,6 +506,8 @@ var UI_DICT = {
     groupOther: "Otros",
     labelSpeed: "Velocidad",
     labelVoice: "Voz",
+    engineWarn: "Motor de voz: {engine} (no es el motor neuronal sin conexión)",
+    btnTtsSettings: "Abrir ajustes de TTS",
     labelExpand: "Mostrar controles de lectura / o toca el texto dos veces",
     blackout: "Reproducción en segundo plano",
     blackoutOn: "Reproducción en segundo plano ✓",
@@ -511,6 +549,8 @@ var UI_DICT = {
     groupOther: "Outros",
     labelSpeed: "Velocidade",
     labelVoice: "Voz",
+    engineWarn: "Motor de voz: {engine} (não é o motor neural offline)",
+    btnTtsSettings: "Abrir definições de TTS",
     labelExpand: "Mostrar controles de leitura / ou toque duplo no texto",
     blackout: "Reprodução em segundo plano",
     blackoutOn: "Reprodução em segundo plano ✓",
@@ -552,6 +592,8 @@ var UI_DICT = {
     groupOther: "अन्य",
     labelSpeed: "गति",
     labelVoice: "आवाज़",
+    engineWarn: "वॉइस इंजन: {engine} (ऑफ़लाइन न्यूरल इंजन नहीं)",
+    btnTtsSettings: "TTS सेटिंग खोलें",
     labelExpand: "पढ़ने के नियंत्रण दिखाएँ / या टेक्स्ट पर डबल-टैप करें",
     blackout: "पृष्ठभूमि प्लेबैक",
     blackoutOn: "पृष्ठभूमि प्लेबैक ✓",
@@ -593,6 +635,8 @@ var UI_DICT = {
     groupOther: "Другие",
     labelSpeed: "Скорость",
     labelVoice: "Голос",
+    engineWarn: "Голосовой движок: {engine} (не офлайн-нейродвижок)",
+    btnTtsSettings: "Открыть настройки TTS",
     labelExpand: "Показать элементы управления чтением / или дважды коснитесь текста",
     blackout: "Фоновое воспроизведение",
     blackoutOn: "Фоновое воспроизведение ✓",
@@ -634,6 +678,8 @@ var UI_DICT = {
     groupOther: "أخرى",
     labelSpeed: "السرعة",
     labelVoice: "الصوت",
+    engineWarn: "محرك الصوت: {engine} (ليس المحرك العصبي دون اتصال)",
+    btnTtsSettings: "فتح إعدادات TTS",
     labelExpand: "عرض أدوات الاستماع / أو انقر نقرتين على النص",
     blackout: "تشغيل في الخلفية",
     blackoutOn: "تشغيل في الخلفية ✓",
@@ -1658,7 +1704,15 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     '.__tf_grip{display:none;width:20px;height:20px;margin-right:4px;flex:0 0 auto;' +
       'align-items:center;justify-content:center;border-radius:4px;cursor:pointer;' +
       'color:var(--tf-bar-fg,#7a715f);font-size:15px;line-height:1}' +
-    '#__tf_tts_bar.__tf_collapsed .__tf_grip{display:flex}';
+    '#__tf_tts_bar.__tf_collapsed .__tf_grip{display:flex}' +
+    '#__tf_tts_bar.__tf_collapsed .__tf_engnote{display:none!important}' +
+    /* 2026-12-19 Song: 音色引擎提示行（MultiTTS 被系统禁用时出现） */
+    '.__tf_engnote{display:flex;align-items:center;gap:8px;flex-wrap:wrap;' +
+      'margin:0 0 6px;padding:5px 8px;border-radius:5px;font-size:12px;line-height:1.4;' +
+      'background:var(--tf-accent,#fdf1d8);color:var(--tf-bar-fg,#7a4a12);' +
+      'border:1px solid var(--tf-line,#e6cf9a)}' +
+    '.__tf_engnote_txt{flex:1 1 auto;min-width:140px}' +
+    '.__tf_engnote .__tf_scoff{margin-left:0}';
 
   /* Only a bar that actually rendered counts. A page may reference blog-tts.js
      that 404s on the TF card; in that case we must still provide our own bar. */
@@ -1709,6 +1763,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
       var vl = ((v && v.lang) || '').toLowerCase();
       var nm = (v && v.name) || '';
       if (!nm) continue;
+      /* 2026-12-19 Song: 过滤掉 MultiTTS 的哨兵占位项 NOT_SET（OPPO 实测
+         下拉里多出这一项，选中它没声音）。native 侧 getVoices() 已过滤，
+         这里再兜一层防旧版本/其它引擎吐出来。 */
+      if (nm.toUpperCase().indexOf('NOT_SET') === 0) continue;
       if (vl.indexOf('zh') === 0) zh.push(nm);
       else if (vl.indexOf('en') === 0) en.push(nm);
       else if (!vl) {
@@ -1728,6 +1786,25 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     if (other.length) html += '<optgroup label="' + UI_TXT.groupOther + '">' + optItems(other) + '</optgroup>';
     sel.innerHTML = html;
     if (cur) { try { sel.value = cur; } catch (e) {} }
+  }
+
+  /* 2026-12-19 Song: 「当前音色引擎」提示行。MultiTTS（本机离线神经音色）被
+     ColorOS Athena 禁用后系统会回落到讯飞，下拉里只剩语种码——这时在朗读条
+     音色框下方给一行提示 + 「去系统 TTS 设置」按钮，用户点一下就能改回。 */
+  function refreshVoiceNote() {
+    var note = document.getElementById('__tf_engnote');
+    if (!note) return;
+    var info = engineInfo();
+    /* 没拿到引擎信息（旧机/非 Android）就不打扰；MultiTTS 在跑也不打扰。 */
+    var show = !!(info && info.pkg && !info.multi);
+    if (show) {
+      var lbl = info.label || info.pkg || '';
+      note.querySelector('.__tf_engnote_txt').textContent =
+        UI_TXT.engineWarn.replace('{engine}', lbl || '?');
+    } else {
+      note.querySelector('.__tf_engnote_txt').textContent = '';
+    }
+    note.style.display = show ? 'flex' : 'none';
   }
 
   /* 2026-12-19 Song: 单语种文章（某语种内容占比 > 85%）的朗读条不显示
@@ -1776,7 +1853,11 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
             '<option value="">' + UI_TXT.optAuto + '</option></select>' +
             '<button type="button" id="__tf_screenoff" class="__tf_scoff" ' +
             'title="' + UI_TXT.blackoutTitle + '">' + UI_TXT.blackout + '</button>' +
-            '<button type="button" id="__tf_notes_btn" class="__tf_scoff">' + UI_TXT.btnNote + '</button></div>';
+            '<button type="button" id="__tf_notes_btn" class="__tf_scoff">' + UI_TXT.btnNote + '</button></div>' +
+      '<div id="__tf_engnote" class="__tf_engnote" style="display:none">' +
+        '<span class="__tf_engnote_txt"></span>' +
+        '<button type="button" id="__tf_engbtn" class="__tf_scoff">' + UI_TXT.btnTtsSettings + '</button>' +
+      '</div>';
 
     var keys = ['zh', 'en'];
     var singleLang = dominantLang();
@@ -1824,15 +1905,21 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     if (screenBtn) screenBtn.addEventListener('click', screenOffClick);
     var notesBtn = bar.querySelector('#__tf_notes_btn');
     if (notesBtn) notesBtn.addEventListener('click', showNotes);
+    var engBtn = bar.querySelector('#__tf_engbtn');
+    if (engBtn) engBtn.addEventListener('click', function (e) {
+      e.preventDefault(); e.stopPropagation(); openTtsSettings();
+    });
     /* The native TTS engine initializes asynchronously, so voices are usually not
        ready when this bar is first built. Fill now (possibly empty), refresh when
        the engine reports ready, and poll briefly in case init is still pending. */
     populateVoiceSel(nativeVoices());
-    window.__tfRefreshVoices = function () { populateVoiceSel(nativeVoices()); };
+    refreshVoiceNote();
+    window.__tfRefreshVoices = function () { populateVoiceSel(nativeVoices()); refreshVoiceNote(); };
+    window.__tfNotMultiTts = function () { refreshVoiceNote(); };
     var _vTries = 0;
     (function pollVoices() {
       var live = nativeVoices();
-      if (live.length) { populateVoiceSel(live); return; }
+      if (live.length) { populateVoiceSel(live); refreshVoiceNote(); return; }
       if (_vTries++ < 6) setTimeout(pollVoices, 500);
     })();
 
