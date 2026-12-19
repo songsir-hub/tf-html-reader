@@ -1,5 +1,17 @@
 # 更新日志 / Changelog
 
+## 1.6.19 (2026-12-19)
+
+**中文**
+
+- **音色引擎身份识别与提示**：朗读条下方显示当前 TTS 引擎。若第三方离线神经引擎（MultiTTS）被系统省电/安全管理禁用、系统回落到讯飞等普通引擎，音色下拉只剩 zh/en/ru 语种码时，朗读条会提示「当前音色引擎：××（非离线神经引擎）」并给出「去系统 TTS 设置」按钮，一键直达系统文字转语音页改回。
+- **过滤 NOT_SET 占位项**：MultiTTS 未设音色时会吐出一个 NOT_SET 哨兵音色（选中没有声音），现在下拉与语音查找两处都过滤掉。
+
+**English**
+
+- **TTS engine identity + recovery hint**: the reading bar now shows which engine is actually in control. If the offline neural engine (MultiTTS) is disabled by the system (e.g. ColorOS Athena) and the default falls back to a plain engine, leaving only language codes in the voice list, the bar shows "Voice engine: X (not the offline neural engine)" plus an "Open TTS settings" button that jumps straight to the system text-to-speech page.
+- **Filter the NOT_SET sentinel voice**: MultiTTS emits a NOT_SET placeholder voice when no voice is set (selecting it is silent); both the voice dropdown and the voice lookup now skip it.
+
 ## 1.6.18 (2026-12-19)
 
 **中文**
