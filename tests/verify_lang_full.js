@@ -2,7 +2,7 @@
  * 运行：node tests/verify_lang_full.js
  * 断言：
  *  1) I18n.tagOf / langCode 支持任意 BCP-47 tag（ja-JP、de-DE…）
- *  2) tts_bridge.js 的 UI_DICT 内置 12 套词表（zh-CN/en/zh-TW/ja/ko/fr/de/es/pt/hi/ru/ar），每套 39 键、键集一致
+ *  2) tts_bridge.js 的 UI_DICT 内置 12 套词表（zh-CN/en/zh-TW/ja/ko/fr/de/es/pt/hi/ru/ar），每套 41 键、键集一致
  *  3) UI_LANG 归一化：ja-JP→ja、zh-HK→zh-TW、de-DE→de…非内置（th-TH）→ en
  *  4) 在线翻译机制已移除：无 getUiDict / UiLangPack 引用 / scheduleUiLangPrefetch / getUiDict 调用
  *  5) about.html 文案改为离线内置十二语种（不再含联网翻译提示），且仍可手动选三语
@@ -40,14 +40,14 @@ for (const lang of want) {
   const m = js.match(re) || js.match(new RegExp("  '" + lang + "': \\{\\n([\\s\\S]*?)\\n  \\}", 'm'));
   if (!m) { allOk = false; badDetail += lang + ' missing; '; continue; }
   const keys = [...m[1].matchAll(/^\s*([A-Za-z][A-Za-z0-9_]*)\s*:/gm)].map(x => x[1]);
-  if (keys.length !== 39) { allOk = false; badDetail += lang + ' keys=' + keys.length + '; '; }
+  if (keys.length !== 41) { allOk = false; badDetail += lang + ' keys=' + keys.length + '; '; }
   blocks[lang] = keys;
 }
-push('UI_DICT 内置 12 套词表且每套 39 键', allOk, badDetail);
+push('UI_DICT 内置 12 套词表且每套 41 键', allOk, badDetail);
 {
   const ref = blocks['en'] || [];
   const sameKeys = want.every(l => JSON.stringify(blocks[l]) === JSON.stringify(ref));
-  push('十二套词表键集一致', sameKeys && ref.length === 39, '');
+  push('十二套词表键集一致', sameKeys && ref.length === 41, '');
 }
 
 /* 3) UI_LANG 归一函数 + 回退 */
