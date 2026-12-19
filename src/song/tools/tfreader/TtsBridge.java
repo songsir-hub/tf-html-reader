@@ -122,6 +122,11 @@ public class TtsBridge {
     /* 2026-12-16 Song: 掉线自愈节流时间戳（见 restartEngine）。 */
     private volatile long lastRestartAt = 0L;
 
+    /** 2026-12-19 Song: 重建代次。只有 restartEngine() 发起的那次 onInit 才回调
+        __tfEngineReady；语言/音色变更经 stopEngine 走的是同一次 initEngine，
+        waiting 重放已足够，不能再来一次 __tfEngineReady。 */
+    private volatile boolean pendingRestart = false;
+
     /** 2026-12-16 Song: 创建/重建 TextToSpeech 绑定（构造函数与掉线自愈共用）。 */
     private void initEngine() {
         try {
@@ -129,19 +134,30 @@ public class TtsBridge {
                 public void onInit(int status) {
                     if (status == TextToSpeech.SUCCESS) {
                         ready = true;
+                        boolean wasRestart = pendingRestart;
+                        pendingRestart = false;
                         /* Warm the engine up so getVoices() returns the full set on
                            implementations that lazy-load voice data. */
                         try { tts.setLanguage(Locale.getDefault()); } catch (Throwable ignored) {}
+                        boolean replayed = false;
                         synchronized (waiting) {
                             for (String[] p : waiting) {
                                 doSpeak(p[0], p[1], p[2], Float.parseFloat(p[3]));
+                                replayed = true;
                             }
                             waiting.clear();
                         }
                         /* Push the now-available voice list to any page that has
-                           already built its reading bar. */
+                           already built its reading bar.
+                           ★ 2026-12-19: waiting 重放与 __tfEngineReady 只能走一条。
+                           restartEngine 期间 JS 已把当前 head 重发 → speak 进 waiting
+                           （ready=false）→ 这里重放即可，若再调 __tfEngineReady，
+                           JS 会把同一句再发一遍 → 双发/重复。
+                           只有真正有在途会话且 waiting 为空时才需要 JS 补发。 */
                         try {
-                            final String js = "if(window.__tfRefreshVoices)window.__tfRefreshVoices();";
+                            final String js = "if(window.__tfRefreshVoices)window.__tfRefreshVoices();"
+                                    + (wasRestart && !replayed
+                                        ? "if(window.__tfEngineReady)window.__tfEngineReady();" : "");
                             act.runOnUiThread(new Runnable() {
                                 public void run() {
                                     try { web.evaluateJavascript(js, null); } catch (Throwable ignored) {}
@@ -194,8 +210,22 @@ public class TtsBridge {
         ready = false;
         appliedCfg = null;
         appliedRate = -1f;
+        /* ★ 2026-12-19 断续重复根治（华为 MultiTTS 实测 restartEngine 连发）。
+           重建前把在途的 id 全部记为"已取消"并清空 live/liveOrder/outOfOrder，
+           否则旧引擎 tts.stop() 之后的 onDone/onError 会以 suppressed=false
+           走到 complete → JS route 推进 → 又排下一句；同时 waiting 里积压的
+           请求在 onInit 后会被重放 → 同一句念两遍（断续+重复）。
+           重建期间的 speak 一律丢弃，交给 JS watchdog / 下一句正常推进处理。 */
+        synchronized (live) {
+            cancelled.addAll(live);
+            live.clear();
+            liveOrder.clear();
+            outOfOrder.clear();
+        }
+        synchronized (waiting) { waiting.clear(); }
         try { if (tts != null) { tts.stop(); tts.shutdown(); } } catch (Throwable ignored) {}
         tts = null;
+        pendingRestart = true;
         initEngine();
     }
 
