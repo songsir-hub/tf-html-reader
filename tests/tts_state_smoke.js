@@ -287,6 +287,34 @@ setTimeout(async function () {
     const enTail = seqTail.filter(c => c.lang === 'en-US');
     assert.strictEqual(enTail.length, 1, 'en session has a single chunk, then stops');
 
+    /* 2026-12-19 Song: 停止后按「朗读」（顶栏按钮 → __tfReadAll）要续读。
+       验证：__tfReadAll 起读 → 念掉两句 → 停止 → 再按朗读，应从断点续，
+       不是从章头 chunks[0] 重来。 */
+    sandbox.__tfStopAll();
+    const resumeBase = calls.speak.length;
+    sandbox.__tfReadAll();
+    assert.strictEqual(calls.speak.length, resumeBase + WINDOW,
+                       'readAll queues a window');
+    const r0 = calls.speak[resumeBase];
+    assert.strictEqual(r0.text, calls.speak[beforeSeq].text,
+                       'fresh readAll (no stop) still starts from chapter head');
+    /* advance two sentences */
+    sandbox.__ttsEvent(r0.id, 'end');
+    const r1 = calls.speak[calls.speak.length - 1];
+    sandbox.__ttsEvent(r1.id, 'end');
+    const r2 = calls.speak[calls.speak.length - 1];
+    /* stop mid-way: records the break point but does NOT reset it to 0 */
+    sandbox.__tfStopAll();
+    const afterStop2 = calls.speak.length;
+    /* press 朗读 again -> must resume from where we stopped (r2), not head */
+    sandbox.__tfReadAll();
+    const resumed = calls.speak[afterStop2];
+    assert.ok(resumed, 'resume queues a sentence');
+    assert.strictEqual(resumed.text, r2.text,
+                       'stop then 朗读 must resume at the break point, not restart');
+    sandbox.__ttsEvent(resumed.id, 'end');
+    sandbox.__ttsEvent(calls.speak[calls.speak.length - 1].id, 'end');
+
     /* Clear the watchdog so the Node process exits immediately. */
     sandbox.__tfStopAll();
 
