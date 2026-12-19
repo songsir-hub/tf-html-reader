@@ -883,66 +883,90 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 "s.textContent=" + jsQuote(css) + ";})()");
     }
 
-    /** 全文搜索对话框：输入关键词 → 注入 JS 对当前正文高亮命中、计数、上下跳转。
-        高亮用 <mark data-tf-search> 包裹，跳转 scrollIntoView。全部在页面 DOM 内完成，
-        不重排文档、不影响 TTS 桥与章节条。 */
+    /** 全文搜索条：紧凑顶部悬浮条（2026-12-19 修正：原 AlertDialog 居中全屏
+        把正文遮住，高亮看不到）。改为贴顶一行 [输入框][计数][上一个][下一个][✕]，
+        dim=0 不压暗正文，下方仍可见高亮。 */
     private void showSearchDialog() {
-        /* 标题行：「搜索」+ 右上角关闭叉号（2026-12-18 用户要求：搜索框要有显式退出）。
-           用 setCustomTitle 放一条横向条：左边标题文本、右边 ✕ 按钮，✕ 点击即关闭对话框。 */
-        final android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this);
-        final android.widget.LinearLayout top = new android.widget.LinearLayout(this);
-        top.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        top.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        android.view.ViewGroup.MarginLayoutParams m = new android.view.ViewGroup.MarginLayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-        m.setMargins(dp(16), dp(10), dp(16), 0);
-        top.setLayoutParams(m);
-        final android.widget.TextView title = new android.widget.TextView(this);
-        title.setText(I18n.t(R.string.btn_search));
-        title.setTextSize(17);
-        title.setTextColor(0xFF8a6a2f);
-        android.widget.LinearLayout.LayoutParams tl = new android.widget.LinearLayout.LayoutParams(
-                0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        top.addView(title, tl);
-        final android.widget.TextView close = new android.widget.TextView(this);
-        close.setText("✕");
-        close.setTextSize(18);
-        close.setTextColor(0xFF6b5c48);
-        close.setPadding(dp(14), dp(4), dp(4), dp(4));
-        top.addView(close, new android.widget.LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
-        b.setCustomTitle(top);
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        final android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+        root.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        root.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int pad = dp(8);
+        root.setPadding(pad, dp(6), pad, dp(6));
+        root.setBackgroundColor(0xFFF7F1E4);
+
         final android.widget.EditText input = new android.widget.EditText(this);
         input.setHint(I18n.t(R.string.search_hint));
         input.setSingleLine(true);
-        /* 2026-12-19 修复：原未设字号 → 继承系统默认 18sp，与标题 17sp 不一致、
-           且默认下划线背景线压字切字。这里统一字号并去掉默认下划线。 */
-        input.setTextSize(15f);
+        input.setTextSize(14f);
         input.setBackground(null);
-        input.setPadding(dp(4), dp(6), dp(4), dp(6));
-        final android.app.AlertDialog dlg = b
-                .setView(input)
-                .setPositiveButton(I18n.t(R.string.search_next), null)
-                .setNegativeButton(I18n.t(R.string.search_prev), null)
-                .setNeutralButton(I18n.t(R.string.search_clear), null)
-                .create();
+        input.setPadding(dp(6), dp(6), dp(6), dp(6));
+        input.setTextColor(0xFF2b241b);
+        input.setHintTextColor(0xFF8a7a60);
+        android.widget.LinearLayout.LayoutParams ilp = new android.widget.LinearLayout.LayoutParams(
+                0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        root.addView(input, ilp);
+
+        final android.widget.TextView cnt = new android.widget.TextView(this);
+        cnt.setTextSize(12f);
+        cnt.setTextColor(0xFF6b5c48);
+        cnt.setPadding(dp(4), 0, dp(4), 0);
+        root.addView(cnt);
+
+        final android.widget.TextView prev = new android.widget.TextView(this);
+        prev.setText("▲");
+        prev.setTextSize(16f);
+        prev.setTextColor(0xFF6b5c48);
+        prev.setPadding(dp(10), dp(8), dp(10), dp(8));
+        root.addView(prev);
+
+        final android.widget.TextView next = new android.widget.TextView(this);
+        next.setText("▼");
+        next.setTextSize(16f);
+        next.setTextColor(0xFF6b5c48);
+        next.setPadding(dp(10), dp(8), dp(10), dp(8));
+        root.addView(next);
+
+        final android.widget.TextView close = new android.widget.TextView(this);
+        close.setText("✕");
+        close.setTextSize(16f);
+        close.setTextColor(0xFF6b5c48);
+        close.setPadding(dp(10), dp(8), dp(6), dp(8));
+        root.addView(close);
+
+        dlg.setContentView(root);
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = android.view.Gravity.TOP;
+            lp.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0f;
+            w.setAttributes(lp);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFFF7F1E4));
+            w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
         dlg.show();
+
         close.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 clearSearchHighlights();
                 dlg.dismiss();
             }
         });
-        final View posBtn = dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-        final View prevBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
-        final View clrBtn = dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
-        /* 命中数回显到对话框标题行（不覆盖 ✕ 的布局）。 */
+        prev.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { searchStep(-1); }
+        });
+        next.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { searchStep(1); }
+        });
         input.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b2, int c) {}
             public void onTextChanged(CharSequence s, int a, int b2, int c) {}
             public void afterTextChanged(Editable s) {
-                runSearch(s.toString());
+                runSearch(s.toString(), cnt);
             }
         });
         input.setOnEditorActionListener(new android.widget.TextView.OnEditorActionListener() {
@@ -955,94 +979,105 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 return false;
             }
         });
-        posBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { searchStep(1); }
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface d) { clearSearchHighlights(); }
         });
-        if (prevBtn != null) {
-            prevBtn.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { searchStep(-1); }
-            });
-        }
-        if (clrBtn != null) {
-            clrBtn.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { clearSearchHighlights(); }
-            });
-        }
+        input.post(new Runnable() {
+            public void run() { input.requestFocus(); }
+        });
+        dlg.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            public void onShow(android.content.DialogInterface d) {
+                try {
+                    android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                            getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.showSoftInput(input, 0);
+                } catch (Throwable ignored) {}
+            }
+        });
     }
 
-    /** 用当前输入关键词执行搜索：注入 JS 高亮全部命中，返回 "命中号/总数"。 */
-    private void runSearch(final String rawKeyword) {
+    /** 用当前输入关键词执行搜索：注入 JS 高亮全部命中，返回 "命中号/总数" 计数串。
+        2026-12-19：词级 <mark> 高亮（与 PC 端一致），只包关键词本身，
+        不再给整段加描边/背景（原实现命中 676 处时满屏红框、遮挡正文）。 */
+    private void runSearch(final String rawKeyword, final android.widget.TextView cntOut) {
         final String kw = rawKeyword == null ? "" : rawKeyword.trim();
-        if (kw.length() == 0) { clearSearchHighlights(); return; }
+        if (kw.length() == 0) { clearSearchHighlights(); if (cntOut != null) cntOut.setText(""); return; }
         String js =
             "(function(){" +
             "try{" +
             "var q=" + jsQuote(kw) + ";" +
+            "if(!document.getElementById('__tf_search_css')){var st=document.createElement('style');" +
+            "st.id='__tf_search_css';" +
+            "st.textContent='mark.tf-hl{background:rgba(245,166,35,.45);color:inherit;padding:0;border-radius:2px;}' + " +
+            "'mark.tf-hl.tf-cur{background:rgba(232,89,12,.55);outline:2px solid #e8590c;}';" +
+            "(document.head||document.documentElement).appendChild(st);}" +
             "if(!q)return '0 / 0';" +
-            "var root=document.body||document.documentElement;" +
-            "var prev=window.__tfSearchRoots||[];" +
-            "for(var p=0;p<prev.length;p++){try{prev[p].removeAttribute('data-tf-search');" +
-            "prev[p].style.outline='';prev[p].style.backgroundColor='';}catch(e){}}" +
-            "window.__tfSearchRoots=[];window.__tfSearchCur=0;" +
-            "var all=root.getElementsByTagName('*');" +
-            "var cands=[];for(var i=0;i<all.length;i++){var el=all[i];" +
-            "var tag=(el.tagName||'').toLowerCase();" +
-            "if(tag==='script'||tag==='style')continue;" +
-            "var t=(el.textContent||'');" +
-            "if(t.toLowerCase().indexOf(q.toLowerCase())<0)continue;" +
-            "if(t.length>0){cands.push(el);}}" +
-            "var matches=[];for(var j=0;j<cands.length;j++){" +
-            "var el2=cands[j];var low=(el2.textContent||'').toLowerCase();" +
-            "var start=0,cnt=0;while((start=low.indexOf(q.toLowerCase(),start))>=0){cnt++;start+=q.length;}" +
-            "if(cnt>0){matches.push(el2);}}" +
-            "if(matches.length===0)return '0 / 0';" +
-            "for(var m=0;m<matches.length;m++){var el3=matches[m];" +
-            "el3.setAttribute('data-tf-search','1');" +
-            "el3.style.outline='2px solid #f5a623';el3.style.backgroundColor='rgba(245,166,35,.28)';}" +
-            "window.__tfSearchRoots=matches;window.__tfSearchCur=0;" +
-            "try{matches[0].scrollIntoView({block:'center',behavior:'smooth'});}catch(e){try{matches[0].scrollIntoView();}catch(e2){}}" +
-            "return (1)+' / '+matches.length;" +
+            "try{var old=document.querySelectorAll('mark.tf-hl');" +
+            "for(var k=0;k<old.length;k++){var mk=old[k];var pa=mk.parentNode;" +
+            "if(pa){pa.replaceChild(document.createTextNode(mk.textContent),mk);" +
+            "if(pa.normalize)pa.normalize();}}}catch(e2){}" +
+            "var stage=document.querySelector('.boya-stage')||document.body;" +
+            "var walker=document.createTreeWalker(stage,NodeFilter.SHOW_TEXT,{" +
+            "acceptNode:function(n){var p=n.parentNode;if(!p)return NodeFilter.FILTER_REJECT;" +
+            "var tg=(p.tagName||'').toLowerCase();" +
+            "if(tg==='script'||tg==='style')return NodeFilter.FILTER_REJECT;" +
+            "return NodeFilter.FILTER_ACCEPT;}});" +
+            "var re=new RegExp(q.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&'),'gi');" +
+            "var nodes=[];var nd;while((nd=walker.nextNode())){if((nd.nodeValue||'').indexOf(q)>=0)nodes.push(nd);}" +
+            "var marks=[];for(var i=0;i<nodes.length;i++){var node=nodes[i];var text=node.nodeValue;" +
+            "re.lastIndex=0;if(!re.test(text))continue;re.lastIndex=0;" +
+            "var frag=document.createDocumentFragment();var last=0;var m;" +
+            "while((m=re.exec(text))){if(m.index>last)frag.appendChild(document.createTextNode(text.slice(last,m.index)));" +
+            "var mk=document.createElement('mark');mk.className='tf-hl';mk.textContent=m[0];" +
+            "frag.appendChild(mk);marks.push(mk);last=re.lastIndex;if(m[0].length===0)re.lastIndex++;}" +
+            "if(last<text.length)frag.appendChild(document.createTextNode(text.slice(last)));" +
+            "node.parentNode.replaceChild(frag,node);}" +
+            "window.__tfMarks=marks;window.__tfSearchCur=0;" +
+            "if(marks.length===0)return '0 / 0';" +
+            "window.__tfSearchRoots=marks;" +
+            "marks[0].classList.add('tf-cur');" +
+            "try{marks[0].scrollIntoView({block:'center',behavior:'smooth'});}catch(e){try{marks[0].scrollIntoView();}catch(e3){}}" +
+            "return (1)+' / '+marks.length;" +
             "}catch(e){return '0 / 0';}})()";
         web.evaluateJavascript(js, new ValueCallback<String>() {
             public void onReceiveValue(String value) {
+                String t = value == null ? "0 / 0" : value.trim();
+                if (t.startsWith("\"")) t = t.substring(1, t.length() - 1);
+                final String cnt = t;
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        String t = value == null ? "0 / 0" : value.trim();
-                        if (t.startsWith("\"")) t = t.substring(1, t.length() - 1);
-                        try {
-                            if (t.equals("0 / 0")) toast(I18n.t(R.string.search_none));
-                        } catch (Throwable ignored) {}
+                        if (cntOut != null) cntOut.setText(cnt);
                     }
                 });
             }
         });
     }
 
-    /** 跳到下一个/上一个命中。cur 为 0..N-1。 */
+    /** 跳到下一个/上一个命中。cur 为 0..N-1。2026-12-19：mark 常驻，
+        只移动 .tf-cur（当前项），高亮不消失。 */
     private void searchStep(int dir) {
         String js =
             "(function(){try{" +
-            "var ms=window.__tfSearchRoots||[];if(!ms.length)return;" +
+            "var ms=window.__tfMarks||window.__tfSearchRoots||[];if(!ms.length)return;" +
             "var n=ms.length,cur=window.__tfSearchCur|0;" +
-            "for(var i=0;i<ms.length;i++){try{ms[i].removeAttribute('data-tf-search');" +
-            "ms[i].style.outline='';ms[i].style.backgroundColor='';}catch(e){}}" +
-            "cur=(cur+" + dir + "+n)%n;if(cur<0)cur=n-1;" +
+            "for(var i=0;i<ms.length;i++){try{ms[i].classList.remove('tf-cur');}catch(e){}}" +
+            "cur=(cur+" + dir + ")%n;if(cur<0)cur=n-1;" +
             "window.__tfSearchCur=cur;" +
-            "var el=ms[cur];el.setAttribute('data-tf-search','1');" +
-            "el.style.outline='2px solid #e8590c';el.style.backgroundColor='rgba(232,89,12,.32)';" +
-            "el.scrollIntoView({block:'center',behavior:'smooth'});" +
+            "var el=ms[cur];try{el.classList.add('tf-cur');}catch(e){}" +
+            "try{el.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){try{el.scrollIntoView();}catch(e2){}}" +
             "}catch(e){}})()";
         safeJs(js);
     }
 
-    /** 清除全部搜索高亮。 */
+    /** 清除全部搜索高亮（解开 <mark class="tf-hl">，还原文本节点）。 */
     private void clearSearchHighlights() {
         String js =
             "(function(){try{" +
-            "var ms=window.__tfSearchRoots||[];" +
-            "for(var i=0;i<ms.length;i++){try{ms[i].removeAttribute('data-tf-search');" +
-            "ms[i].style.outline='';ms[i].style.backgroundColor='';}catch(e){}}" +
-            "window.__tfSearchRoots=[];window.__tfSearchCur=0;" +
+            "var old=document.querySelectorAll('mark.tf-hl');" +
+            "for(var k=0;k<old.length;k++){var mk=old[k];var pa=mk.parentNode;" +
+            "if(pa){pa.replaceChild(document.createTextNode(mk.textContent),mk);" +
+            "if(pa.normalize)pa.normalize();}}}" +
+            "window.__tfMarks=[];window.__tfSearchRoots=[];window.__tfSearchCur=0;" +
             "}catch(e){}})()";
         safeJs(js);
     }
