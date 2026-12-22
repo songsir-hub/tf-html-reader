@@ -374,13 +374,39 @@ public class FormatConverter {
         StringBuilder plain = new StringBuilder();
         String style = null, anchor = null, bookmark = null;
         boolean inText = false;
+        /* 2026-12-20: docx 表格视觉还原。流式解析中 w:tbl 单独收集为 <table> 块，
+           单元格内 w:p 转 <br> 不产生独立段落 → 朗读选择器(p/h/li)收不到 → 整表跳过。 */
+        boolean inTable = false;
+        StringBuilder tableBuf = null;
+        StringBuilder cellBuf = null;
+        boolean cellHasText = false;
+        int cellColspan = 1;
 
         try {
             int ev = p.getEventType();
             while (ev != XmlPullParser.END_DOCUMENT) {
                 String name = localName(p.getName());
                 if (ev == XmlPullParser.START_TAG) {
-                    if ("p".equals(name)) {
+                    /* docx 表格：单独收集为 <table> 块，不走普通段落/TOC。2026-12-20
+                       单元格文本用 <br> 拼接，不产生 <p> → 朗读选择器收不到 → 整表跳过。 */
+                    if ("tbl".equals(name) && !inTable) {
+                        inTable = true;
+                        tableBuf = new StringBuilder("<table class=\"boya-table\"><tbody>");
+                    } else if (inTable && "tr".equals(name)) {
+                        tableBuf.append("<tr>");
+                    } else if (inTable && "tc".equals(name)) {
+                        cellBuf = new StringBuilder();
+                        cellHasText = false;
+                        cellColspan = 1;
+                    } else if (inTable && "gridSpan".equals(name)) {
+                        String v = attr(p, "val");
+                        if (v != null) {
+                            try { int n = Integer.parseInt(v.trim()); if (n > 1) cellColspan = n; }
+                            catch (NumberFormatException ignored) {}
+                        }
+                    } else if ("p".equals(name)) {
+                        /* 表格内 p 也要清空 inline（否则单元格间文本累积）；但不重置 heading/style，
+                           因为表格段落不参与 TOC。 */
                         inline.setLength(0);
                         images.setLength(0);
                         plain.setLength(0);
@@ -440,10 +466,39 @@ public class FormatConverter {
                         String t = p.getText();
                         inline.append(t);
                         plain.append(t);
+                        /* 表格内文本只进 inline，flushInline 时统一转义+加粗斜体，避免二次转义 */
                     }
                 } else if (ev == XmlPullParser.END_TAG) {
                     if ("t".equals(name)) {
                         inText = false;
+                    } else if (inTable && "p".equals(name)) {
+                        /* 表格内段落：只往单元格加 <br>，不产生 DocxPara */
+                        flushInline(inline, bold, italic, underline);
+                        String ct = inline.toString().trim();
+                        if (ct.length() > 0 && cellBuf != null) {
+                            if (cellHasText) cellBuf.append("<br>");
+                            cellBuf.append(ct);
+                            cellHasText = true;
+                        }
+                        inline.setLength(0);
+                    } else if (inTable && "tc".equals(name)) {
+                        tableBuf.append("<td");
+                        if (cellColspan > 1) tableBuf.append(" colspan=\"").append(cellColspan).append("\"");
+                        tableBuf.append('>');
+                        if (cellBuf != null) tableBuf.append(cellBuf);
+                        tableBuf.append("</td>");
+                        cellBuf = null;
+                    } else if (inTable && "tr".equals(name)) {
+                        tableBuf.append("</tr>");
+                    } else if (inTable && "tbl".equals(name)) {
+                        tableBuf.append("</tbody></table>");
+                        DocxPara d = new DocxPara();
+                        d.html = tableBuf.toString();
+                        d.plain = "";
+                        d.isTable = true;
+                        paras.add(d);
+                        inTable = false;
+                        tableBuf = null;
                     } else if ("p".equals(name)) {
                         flushInline(inline, bold, italic, underline);
                         String text = inline.toString().trim();
@@ -477,6 +532,7 @@ public class FormatConverter {
     /** One OOXML paragraph, kept structured until its anchor can be resolved. */
     private static final class DocxPara {
         String html, plain, style, anchor, bookmark, images, id;
+        boolean isTable; // 2026-12-20: 表格块，绕过 TOC 三遍处理，直接输出 <table>
         int heading;
     }
 
@@ -587,6 +643,7 @@ public class FormatConverter {
                 continue;
             }
             if (inToc) { out.append("</nav>"); inToc = false; }
+            if (d.isTable) { out.append(d.html); continue; } // 表格：视觉原样，朗读跳过（td 内无 p）
             String tag = (d.heading >= 1 && d.heading <= 6) ? ("h" + d.heading) : "p";
             out.append('<').append(tag);
             if (d.id != null) out.append(" id=\"").append(d.id).append('"');
