@@ -2209,10 +2209,13 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     bExp.addEventListener('click', function () {
       var arr = loadJSON('hl', []);
       if (!arr.length) { pageToast(UI_TXT.hlEmpty); return; }
+      /* 2026-12-22: export as Markdown (AI-era friendly, portable to Obsidian etc.).
+         Layout only changes the exported string; the reading/TTS collector is untouched. */
       var lines = [];
-      lines.push(UI_TXT.exportTitle);
-      lines.push(UI_TXT.bookLabel + BOOK_KEY);
-      lines.push(UI_TXT.timeLabel + new Date().toLocaleString());
+      lines.push('# ' + UI_TXT.exportTitle);
+      lines.push('');
+      lines.push('- ' + UI_TXT.bookLabel + BOOK_KEY);
+      lines.push('- ' + UI_TXT.timeLabel + new Date().toLocaleString());
       lines.push('');
       for (var i = 0; i < arr.length; i++) lines.push((i + 1) + '. ' + (arr[i].text || ''));
       var text = lines.join('\n') + '\n';
