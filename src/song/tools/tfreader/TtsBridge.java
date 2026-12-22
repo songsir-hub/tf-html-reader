@@ -507,7 +507,7 @@ public class TtsBridge {
         } catch (Throwable ignored) {}
     }
 
-    /** Export highlighted passages as a UTF-8 .txt file in the app's external
+    /** Export highlighted passages as a UTF-8 .md file in the app's external
         files directory (no storage permission required on any API level).
         Returns the absolute path so the page can show it to the user. */
     @JavascriptInterface
@@ -536,7 +536,7 @@ public class TtsBridge {
             }
             if (sb.length() == 0) sb.append("highlights");
             String safe = sb.toString();
-            File out = new File(dir, safe + ".txt");
+            File out = new File(dir, safe + ".md"); // 2026-12-22: Markdown export
             FileOutputStream fos = new FileOutputStream(out, false);
             try { fos.write((text == null ? "" : text).getBytes("UTF-8")); }
             finally { fos.close(); }
