@@ -238,8 +238,16 @@ public class FormatConverter {
                     continue;
                 }
             }
-            if (para.length() > 0) para.append(' ');
-            para.append(md ? inlineMd(escapeHtml(t)) : escapeHtml(t));
+            if (md) {
+                if (para.length() > 0) para.append(' ');
+                para.append(inlineMd(escapeHtml(t)));
+            } else {
+                /* 2026-12-24: TXT 每行一个 <p>。旧版把连续非空行用空格拼成一段，
+                   导致中英对照 TXT 被 detectLocale 判成单一语种（不读中文），
+                   且整段只有段首能跳过序号。与 EPUB/DOCX 段落粒度对齐。 */
+                flushPara(body, para);
+                body.append("<p>").append(escapeHtml(t)).append("</p>");
+            }
         }
         if (inCode) body.append("</pre>");
         flushPara(body, para);
