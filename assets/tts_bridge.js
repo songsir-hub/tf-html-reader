@@ -1137,8 +1137,17 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     render(); notifyState();
   }
 
+  /* 2026-12-24: 段首半角序号过滤，与 PC stripLeadingNumber 规则一致。
+     只过滤送入朗读的文本；chunk 原文与 _start/_end 高亮偏移保持不动。 */
+  function stripLeadingNumber(text) {
+    var raw = String(text == null ? '' : text);
+    var m = /^(\d+)\.\s*/.exec(raw); if (m) return raw.slice(m[0].length);
+    m = /^(0\d+)[ \t]+/.exec(raw); if (m) return raw.slice(m[0].length);
+    m = /^(0\d{1,2})(?=[\u4e00-\u9fff\u3000-\u303f])/.exec(raw); if (m) return raw.slice(m[0].length);
+    return raw;
+  }
   function makeUtt(s, idx) {
-    var u = new Utterance(s.chunks[idx].text);
+    var u = new Utterance(stripLeadingNumber(s.chunks[idx].text));
     /* Per-chunk locale wins: a Japanese / Korean / Russian sentence routed into
        the non-English bucket still speaks with its own voice, not zh-CN. */
     u.lang = s.chunks[idx].lang || (s.lang === 'zh' ? 'zh-CN' : 'en-US');
