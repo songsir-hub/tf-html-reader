@@ -68,6 +68,9 @@ jobs:
       - name: Bilingual tap + document-order reading (behavioural)
         run: node tests/verify_bilingual_tap.js
 
+      - name: TXT per-line paragraphs + leading-number skip verification
+        run: node tests/verify_txt_paragraphs.js
+
       - name: Four new features (search / TXT chapters / font / script)
         run: python3 tests/verify_new_features.py
 
