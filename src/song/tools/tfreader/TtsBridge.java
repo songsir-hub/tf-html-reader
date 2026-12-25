@@ -317,17 +317,35 @@ public class TtsBridge {
                     /* 2026-12-12 修复 12-10 遗留编译错误：旧代码调用 isLocalEngine()，
                        但该方法已重构为 isLocalVoice(Voice)，调用点没跟着改，javac 报 cannot find symbol。
                        语义不变：离线模式关→全列；开→只列本机引擎的 voice（逐个判断）。 */
+                    /* 2026-12-25 Song: MultiTTS neural 音色 getName() 返回空串
+                       （音色信息在 getTagSet()/getLanguage()，name 字段没填）。
+                       旧逻辑 vnm.length()==0 直接 continue → 4 个 neural 音色
+                       （云希/晓晓/Aria/Guy）全被过滤，下拉只剩 generic zh 占位。
+                       修：MultiTTS 引擎下空 name 用 locale 当 name（MultiTTS 每个
+                       neural 音色 locale 唯一：zh-CN→云希、zh-TW→晓晓、en-US→Aria），
+                       并记 tagSet 第 1 项作辅助标识。非 MultiTTS 引擎保持原过滤。 */
+                    boolean multi = isMultiTtsBound();
                     for (Voice v : vs) {
                         if (offlineOnly && !isLocalVoice(v)) continue;
-                        /* 2026-12-19 Song: 跳过空名与 MultiTTS 的 NOT_SET 哨兵音色
-                           （OPPO 实测下拉里会多出一项 NOT_SET，选中没声音）。 */
                         String vnm = v.getName();
-                        if (vnm == null || vnm.length() == 0 || "NOT_SET".equals(vnm)) continue;
+                        Locale vloc = v.getLocale();
+                        if (vnm == null || vnm.length() == 0 || "NOT_SET".equals(vnm)) {
+                            /* NOT_SET 哨兵：任何引擎都跳过（OPPO 实测选中没声音） */
+                            if ("NOT_SET".equals(vnm)) continue;
+                            /* 空 name：MultiTTS neural 音色兜底，非 MultiTTS 保持过滤 */
+                            if (!multi) continue;
+                            if (vloc == null) continue;
+                            vnm = "microsoft_" + vloc.toString() + "Neural";
+                        }
                         JSONObject o = new JSONObject();
                         o.put("name", vnm);
-                        o.put("lang", v.getLocale() == null ? "" : v.getLocale().toString());
+                        o.put("lang", vloc == null ? "" : vloc.toString());
                         o.put("voiceURI", vnm);
                         o.put("localService", true);
+                        try {
+                            java.util.Set<String> tags = v.getTagSet();
+                            if (tags != null && tags.size() > 0) o.put("tag", tags.iterator().next());
+                        } catch (Throwable ignored) {}
                         arr.put(o);
                     }
                 }
@@ -713,12 +731,24 @@ public class TtsBridge {
                             if (vs != null) {
                                 Voice pick = null;        /* ① locale 明确一致 */
                                 Voice undeclared = null;  /* ② locale 为空，认用户的选择 */
+                                Voice multiPick = null;   /* 2026-12-25: MultiTTS 空 name 按 locale 匹配 */
+                                boolean multi = isMultiTtsBound();
                                 for (Voice v : vs) {
                                     if ("NOT_SET".equals(v.getName())) continue; /* 2026-12-19: 哨兵占位 */
-                                    if (!override.equals(v.getName())) continue;
+                                    String vn = v.getName() == null ? "" : v.getName();
                                     Locale vl = v.getLocale();
                                     boolean localeEmpty = (vl == null || vl.getLanguage() == null
                                             || vl.getLanguage().isEmpty());
+                                    /* 2026-12-25 Song: MultiTTS neural 音色 name 为空，
+                                       按「microsoft_<locale>Neural」约定名匹配；
+                                       匹配后取该 voice 对象（setVoice 用对象，不用名字）。 */
+                                    if (multi && vn.length() == 0 && !localeEmpty) {
+                                        String want = "microsoft_" + vl.toString() + "Neural";
+                                        if (want.equals(override) || vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
+                                            multiPick = v;
+                                        }
+                                    }
+                                    if (!override.equals(vn)) continue;
                                     if (localeEmpty) {
                                         undeclared = v;
                                     } else if (vl.getLanguage().equalsIgnoreCase(loc.getLanguage())) {
@@ -728,6 +758,7 @@ public class TtsBridge {
                                     break;   /* 同名音色只有一个，找到即止 */
                                 }
                                 if (pick != null) tts.setVoice(pick);
+                                else if (multiPick != null) tts.setVoice(multiPick);
                                 else if (undeclared != null) tts.setVoice(undeclared);
                                 else if (!vs.isEmpty()) {
                                     /* 2026-12-16 Song: 存档音色名在当前引擎不存在（常见于
