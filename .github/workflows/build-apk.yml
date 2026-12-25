@@ -80,6 +80,9 @@ jobs:
       - name: TTS engine identity + non-MultiTTS hint (2026-12-19 ColorOS Athena)
         run: node tests/verify_engine_b.js
 
+      - name: MultiTTS empty-name neural voices guard (2026-12-25)
+        run: node tests/verify_multitts_empty_name.js
+
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
