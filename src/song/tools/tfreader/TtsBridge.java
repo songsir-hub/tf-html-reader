@@ -342,9 +342,19 @@ public class TtsBridge {
                         o.put("lang", vloc == null ? "" : vloc.toString());
                         o.put("voiceURI", vnm);
                         o.put("localService", true);
+                        /* getTagSet() 是 API 26+ 方法，而 CI 用较低 API 的 android.jar 编译；
+                           静态调用会 javac "cannot find symbol"（即使包在 try/catch 里）。
+                           改走反射：编译期不依赖该符号，运行时支持就取标签，不支持安全跳过。 */
                         try {
-                            java.util.Set<String> tags = v.getTagSet();
-                            if (tags != null && tags.size() > 0) o.put("tag", tags.iterator().next());
+                            java.lang.reflect.Method gm = v.getClass().getMethod("getTagSet");
+                            Object tagObj = gm.invoke(v);
+                            if (tagObj instanceof java.util.Set) {
+                                java.util.Set<?> tags = (java.util.Set<?>) tagObj;
+                                if (!tags.isEmpty()) {
+                                    Object first = tags.iterator().next();
+                                    if (first != null) o.put("tag", String.valueOf(first));
+                                }
+                            }
                         } catch (Throwable ignored) {}
                         arr.put(o);
                     }
