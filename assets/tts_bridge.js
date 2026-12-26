@@ -231,6 +231,13 @@ var UI_DICT = {
     bookLabel: "书目：",
     timeLabel: "导出时间：",
     hlEmpty: "还没有划重点",
+    addEx: "＋ 摘录",
+    exList: "摘录",
+    exEmpty: "还没有摘录",
+    exDlgTitle: "摘录批注",
+    exNoteHint: "写一句批注（可空）",
+    exSave: "保存摘录",
+    exCancel: "取消",
     langZh: "中文",
     langEn: "English"
   },
@@ -274,6 +281,13 @@ var UI_DICT = {
     bookLabel: "Book: ",
     timeLabel: "Exported: ",
     hlEmpty: "No highlights yet",
+    addEx: "+ Excerpt",
+    exList: "Excerpts",
+    exEmpty: "No excerpts yet",
+    exDlgTitle: "Excerpt note",
+    exNoteHint: "Add a note (optional)",
+    exSave: "Save excerpt",
+    exCancel: "Cancel",
     langZh: "Chinese",
     langEn: "English"
   },
@@ -317,6 +331,13 @@ var UI_DICT = {
     bookLabel: "書目：",
     timeLabel: "匯出時間：",
     hlEmpty: "還沒有劃重點",
+    addEx: "＋ 摘錄",
+    exList: "摘錄",
+    exEmpty: "還沒有摘錄",
+    exDlgTitle: "摘錄批註",
+    exNoteHint: "寫一句批註（可空）",
+    exSave: "保存摘錄",
+    exCancel: "取消",
     langZh: "中文",
     langEn: "English"
   },
@@ -360,6 +381,13 @@ var UI_DICT = {
     bookLabel: "書籍：",
     timeLabel: "エクスポート日時：",
     hlEmpty: "ハイライトはまだありません",
+    addEx: "＋ 抜粋",
+    exList: "抜粋",
+    exEmpty: "抜粋はまだありません",
+    exDlgTitle: "抜粋の注",
+    exNoteHint: "一言の注（空欄可）",
+    exSave: "抜粋を保存",
+    exCancel: "キャンセル",
     langZh: "中国語",
     langEn: "英語"
   },
@@ -403,6 +431,13 @@ var UI_DICT = {
     bookLabel: "책: ",
     timeLabel: "내보낸 시간: ",
     hlEmpty: "아직 강조 표시가 없습니다",
+    addEx: "＋ 발췌",
+    exList: "발췌",
+    exEmpty: "아직 발췌가 없습니다",
+    exDlgTitle: "발췌 메모",
+    exNoteHint: "한 줄 메모(선택)",
+    exSave: "발췌 저장",
+    exCancel: "취소",
     langZh: "중국어",
     langEn: "영어"
   },
@@ -446,6 +481,13 @@ var UI_DICT = {
     bookLabel: "Livre : ",
     timeLabel: "Exporté : ",
     hlEmpty: "Aucun passage surligné pour l'instant",
+    addEx: "+ Extrait",
+    exList: "Extraits",
+    exEmpty: "Aucun extrait pour l'instant",
+    exDlgTitle: "Note d'extrait",
+    exNoteHint: "Ajouter une note (facultatif)",
+    exSave: "Enregistrer l'extrait",
+    exCancel: "Annuler",
     langZh: "Chinois",
     langEn: "Anglais"
   },
@@ -489,6 +531,13 @@ var UI_DICT = {
     bookLabel: "Buch: ",
     timeLabel: "Exportiert: ",
     hlEmpty: "Noch keine Markierungen",
+    addEx: "+ Zitat",
+    exList: "Zitate",
+    exEmpty: "Noch keine Zitate",
+    exDlgTitle: "Zitatnotiz",
+    exNoteHint: "Notiz hinzufügen (optional)",
+    exSave: "Zitat speichern",
+    exCancel: "Abbrechen",
     langZh: "Chinesisch",
     langEn: "Englisch"
   },
@@ -532,6 +581,13 @@ var UI_DICT = {
     bookLabel: "Libro: ",
     timeLabel: "Exportado: ",
     hlEmpty: "Aún no hay resaltados",
+    addEx: "+ Extracto",
+    exList: "Extractos",
+    exEmpty: "Aún no hay extractos",
+    exDlgTitle: "Nota del extracto",
+    exNoteHint: "Añadir una nota (opcional)",
+    exSave: "Guardar extracto",
+    exCancel: "Cancelar",
     langZh: "Chino",
     langEn: "Inglés"
   },
@@ -575,6 +631,13 @@ var UI_DICT = {
     bookLabel: "Livro: ",
     timeLabel: "Exportado: ",
     hlEmpty: "Ainda não há destaques",
+    addEx: "+ Excerto",
+    exList: "Excertos",
+    exEmpty: "Ainda não há excertos",
+    exDlgTitle: "Nota do excerto",
+    exNoteHint: "Acrescentar nota (opcional)",
+    exSave: "Guardar excerto",
+    exCancel: "Cancelar",
     langZh: "Chinês",
     langEn: "Inglês"
   },
@@ -618,6 +681,13 @@ var UI_DICT = {
     bookLabel: "पुस्तक: ",
     timeLabel: "निर्यात किया गया: ",
     hlEmpty: "अभी तक कोई हाईलाइट नहीं",
+    addEx: "+ निरुपन",
+    exList: "निरुपन",
+    exEmpty: "अभी तक कोई निरुपन नहीं",
+    exDlgTitle: "निरुपन टिप्पणी",
+    exNoteHint: "एक पंक्ति की टिप्पणी (वैकल्पिक)",
+    exSave: "निरुपन सहेजें",
+    exCancel: "रद्द करें",
     langZh: "चीनी",
     langEn: "अंग्रेज़ी"
   },
@@ -661,6 +731,13 @@ var UI_DICT = {
     bookLabel: "Книга: ",
     timeLabel: "Экспортировано: ",
     hlEmpty: "Выделенного пока нет",
+    addEx: "+ Цитата",
+    exList: "Цитаты",
+    exEmpty: "Цитат пока нет",
+    exDlgTitle: "Замечание к цитате",
+    exNoteHint: "Добавить замечание (необязательно)",
+    exSave: "Сохранить цитату",
+    exCancel: "Отмена",
     langZh: "Китайский",
     langEn: "Английский"
   },
@@ -704,6 +781,13 @@ var UI_DICT = {
     bookLabel: "كتاب: ",
     timeLabel: "تم التصدير: ",
     hlEmpty: "لا توجد مُبرزات بعد",
+    addEx: "+ مقتطف",
+    exList: "مقتطفات",
+    exEmpty: "لا توجد مقتطفات بعد",
+    exDlgTitle: "ملاحظة المقتطف",
+    exNoteHint: "أضف ملاحظة (اختياري)",
+    exSave: "حفظ المقتطف",
+    exCancel: "إلغاء",
     langZh: "الصينية",
     langEn: "الإنجليزية"
   },
@@ -2096,6 +2180,18 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     '#__tf_notes .__tf_act{cursor:pointer;padding:2px 7px;border:1px solid var(--tf-line,#c9bfa8);' +
     'border-radius:4px;background:var(--tf-btn,#fff)}' +
     '#__tf_notes .__tf_tools{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 10px}' +
+    '#__tf_exdlg{position:fixed;left:10px;right:10px;bottom:10px;z-index:2147483647;' +
+    'background:var(--tf-bar-bg,#f7f4ee);border:1px solid var(--tf-line,#c9bfa8);' +
+    'border-radius:6px;padding:10px 12px;font:13px/1.5 system-ui,sans-serif;' +
+    'color:var(--tf-bar-fg,#2b3440);box-shadow:0 4px 20px rgba(0,0,0,.22)}' +
+    '#__tf_exdlg .__tf_exq{margin:0 0 8px;padding:6px 8px;border-left:3px solid #b49454;' +
+    'background:rgba(180,148,84,.12);max-height:80px;overflow:auto;word-break:break-word}' +
+    '#__tf_exdlg textarea{width:100%;box-sizing:border-box;min-height:56px;padding:6px 8px;' +
+    'border:1px solid var(--tf-line,#c9bfa8);border-radius:4px;font:13px/1.5 system-ui,sans-serif;' +
+    'background:var(--tf-btn,#fff);color:var(--tf-bar-fg,#2b3440)}' +
+    '#__tf_exdlg .__tf_exact{display:flex;gap:8px;margin-top:8px}' +
+    '#__tf_exdlg .__tf_exact button{flex:1;cursor:pointer;padding:5px 8px;border-radius:4px;' +
+    'border:1px solid var(--tf-line,#c9bfa8);background:var(--tf-btn,#fff)}' +
     '.__tf_note{background:#d9f0d3!important;box-shadow:inset 0 -2px 0 #3b6d11;' +
     'border-radius:2px;padding:0 1px}';
 
@@ -2137,6 +2233,8 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
   function closeNotes() {
     var p = document.getElementById('__tf_notes');
     if (p && p.parentNode) p.parentNode.removeChild(p);
+    var d = document.getElementById('__tf_exdlg');
+    if (d && d.parentNode) d.parentNode.removeChild(d);
   }
   function showNotes() {
     closeNotes();
@@ -2146,9 +2244,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
     var tools = el('div', '__tf_tools');
     var bAddBm = el('button', '__tf_act', UI_TXT.addBm);
     var bAddHl = el('button', '__tf_act', UI_TXT.addHl);
+    var bAddEx = el('button', '__tf_act', UI_TXT.addEx);
     var bExp = el('button', '__tf_act', UI_TXT.exportHl);
     var bClose = el('button', '__tf_act', UI_TXT.close);
-    tools.appendChild(bAddBm); tools.appendChild(bAddHl);
+    tools.appendChild(bAddBm); tools.appendChild(bAddHl); tools.appendChild(bAddEx);
     tools.appendChild(bExp); tools.appendChild(bClose);
     panel.appendChild(tools);
 
@@ -2191,6 +2290,27 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
           row.appendChild(go); row.appendChild(del); lists.appendChild(row);
         })(hls[j], j);
       }
+      var exs = loadJSON('ex', []);
+      lists.appendChild(el('h4', '', UI_TXT.exList + ' (' + exs.length + ')'));
+      if (!exs.length) lists.appendChild(el('div', '', UI_TXT.exEmpty));
+      for (var k = 0; k < exs.length; k++) {
+        (function (item, idx) {
+          var row = el('div', '__tf_row');
+          var box = el('div', '__tf_txt');
+          box.appendChild(el('div', '__tf_txt', item.text || ''));
+          if (item.note) box.appendChild(el('div', '__tf_txt', '> ' + item.note));
+          row.appendChild(box);
+          var go = el('button', '__tf_act', UI_TXT.jump);
+          go.addEventListener('click', function () {
+            if (scrollToAnchor(item)) closeNotes();
+          });
+          var del = el('button', '__tf_act', UI_TXT.del);
+          del.addEventListener('click', function () {
+            var a = loadJSON('ex', []); a.splice(idx, 1); saveJSON('ex', a); renderLists();
+          });
+          row.appendChild(go); row.appendChild(del); lists.appendChild(row);
+        })(exs[k], k);
+      }
       panel.appendChild(lists);
     }
     bAddBm.addEventListener('click', function () {
@@ -2215,18 +2335,60 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
       paintHighlights();
       renderLists();
     });
+    /* 2026-12-26: 摘录 = 选区原文快照 + 一句批注，与划重点并存。
+       安卓 WebView 不支持原生 prompt，故在页面内嵌批注弹层；
+       先把选区取进变量再弹层，避免弹层打开时选区丢失。 */
+    bAddEx.addEventListener('click', function () {
+      var sel = '';
+      try { sel = (window.getSelection && String(window.getSelection())) || ''; } catch (e) {}
+      sel = sel.replace(/\s+/g, ' ').trim();
+      var key = sel ? sel.replace(/\s+/g, '').slice(0, 40) : '';
+      if (!sel) {
+        var a = currentAnchor();
+        if (a) { sel = (a.text || '').replace(/\s+/g, ' ').trim(); key = a.key; }
+      }
+      if (sel.length < 2) { pageToast(UI_TXT.noSel); return; }
+      var old = document.getElementById('__tf_exdlg');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      var dlg = el('div', '', '');
+      dlg.id = '__tf_exdlg';
+      dlg.appendChild(el('div', '', UI_TXT.exDlgTitle));
+      dlg.appendChild(el('div', '__tf_exq', sel.slice(0, 1000)));
+      var ta = el('textarea', '', '');
+      ta.placeholder = UI_TXT.exNoteHint;
+      dlg.appendChild(ta);
+      var acts = el('div', '__tf_exact');
+      var sv = el('button', '__tf_act', UI_TXT.exSave);
+      var cn = el('button', '__tf_act', UI_TXT.exCancel);
+      acts.appendChild(sv); acts.appendChild(cn); dlg.appendChild(acts);
+      document.body.appendChild(dlg);
+      function dismiss() { if (dlg.parentNode) dlg.parentNode.removeChild(dlg); }
+      cn.addEventListener('click', dismiss);
+      sv.addEventListener('click', function () {
+        var arr = loadJSON('ex', []);
+        arr.push({ text: sel.slice(0, 1000), key: key, note: (ta.value || '').trim(), t: Date.now() });
+        saveJSON('ex', arr); dismiss(); renderLists(); pageToast(UI_TXT.saved);
+      });
+    });
     bExp.addEventListener('click', function () {
-      var arr = loadJSON('hl', []);
-      if (!arr.length) { pageToast(UI_TXT.hlEmpty); return; }
-      /* 2026-12-22: export as Markdown (AI-era friendly, portable to Obsidian etc.).
-         Layout only changes the exported string; the reading/TTS collector is untouched. */
-      var lines = [];
-      lines.push('# ' + UI_TXT.exportTitle);
-      lines.push('');
-      lines.push('- ' + UI_TXT.bookLabel + BOOK_KEY);
-      lines.push('- ' + UI_TXT.timeLabel + new Date().toLocaleString());
-      lines.push('');
-      for (var i = 0; i < arr.length; i++) lines.push((i + 1) + '. ' + (arr[i].text || ''));
+      var hls = loadJSON('hl', []), exs = loadJSON('ex', []);
+      if (!hls.length && !exs.length) { pageToast(UI_TXT.hlEmpty); return; }
+      /* 2026-12-26: 与 PC 端博雅阅读 md 定稿格式完全一致——
+         标题带书名、划重点与摘录分节、摘录批注 0 缩进引用块（贴 Obsidian）。 */
+      var title = (BOOK_KEY || '').replace(/\.[^.]+$/, '') || '博雅阅读';
+      var lines = ['# ' + title + ' · 重点与摘录', ''];
+      if (hls.length) {
+        lines.push('## 划重点', '');
+        for (var i = 0; i < hls.length; i++) lines.push((i + 1) + '. ' + (hls[i].text || ''), '');
+      }
+      if (exs.length) {
+        lines.push('## 摘录', '');
+        for (var j = 0; j < exs.length; j++) {
+          lines.push((j + 1) + '. ' + (exs[j].text || ''));
+          if (exs[j].note) lines.push('> 批注：' + exs[j].note);
+          lines.push('');
+        }
+      }
       var text = lines.join('\n') + '\n';
       try {
         var path = window.AndroidTts.exportText('boya_' + BOOK_KEY, text);
