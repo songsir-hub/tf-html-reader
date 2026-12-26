@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## 1.6.20 (2026-12-26)
+
+**中文**
+
+- **摘录与批注**：笔记面板新增「＋摘录」——选中正文即可连同一句可空批注保存原文快照，按书归档、点击跳转、可删除；与「划重点」并存，互不覆盖。
+- **导出格式与桌面端统一**：「导出重点」改为 Markdown，标题带书名，分「划重点」「摘录」两节，批注以 0 缩进 `> 批注：…` 呈现，兼容 Obsidian 等笔记软件。
+- **修复 MultiTTS 空名音色与 TXT 段首**：空 name 音色不再导致下拉失效；TXT 段首序号/空白跳过规则修正。
+
+**English**
+
+- **Excerpts with notes**: the notes panel gains "＋摘录" — save a snapshot of any selected passage with an optional one-line annotation, stored per book, jumpable and deletable, alongside (not replacing) highlights.
+- **PC-parity Markdown export**: exported notes now use Markdown with the book title in the heading, separate Highlights and Excerpts sections, and zero-indent `> 批注：…` annotation lines.
+- **Fixes**: unnamed MultiTTS voices no longer break the voice list; TXT leading line-number/whitespace skipping corrected.
+
 ## 1.6.19 (2026-12-19)
 
 **中文**
