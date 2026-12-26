@@ -83,6 +83,9 @@ jobs:
       - name: MultiTTS empty-name neural voices guard (2026-12-25)
         run: node tests/verify_multitts_empty_name.js
 
+      - name: Excerpts with notes + PC-parity Markdown export (2026-12-26)
+        run: node tests/verify_excerpts.js
+
       - name: Open-with mode exit path
         run: python3 tests/verify_exit_single_mode.py
 
