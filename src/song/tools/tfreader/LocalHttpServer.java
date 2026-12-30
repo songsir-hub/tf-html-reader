@@ -273,8 +273,35 @@ public class LocalHttpServer {
                                 bad.getBytes("UTF-8"), -1, -1, -1, null);
                         return;
                     }
-                    if (FormatConverter.isEpub(rel)) page = conv.epubToHtml(c, title);
-                    else page = conv.docxToHtml(c, title);
+                    if (FormatConverter.isEpub(rel)) {
+                        /* Single-chapter EPUB (spine has exactly one readable
+                           chapter): skip the chapter list page and open the
+                           chapter directly, the same way a book-inner page is
+                           rendered (XHTML + reading bridge + chapter nav). A
+                           one-line list adds nothing. Multi-chapter EPUBs keep
+                           the list page unchanged. */
+                        String single = conv.epubSingleChapter(c);
+                        if (single != null) {
+                            byte[] data = zips.readEntry(c, single);
+                            if (data != null && (DocUtil.mimeOf(single).equals("text/html")
+                                    || looksLikeHtml(data))) {
+                                String charset = detectCharset(data);
+                                byte[] page = injectBridge(data);
+                                String nav = conv.chapterNav(rel, single);
+                                if (nav != null) {
+                                    try {
+                                        page = injectBeforeBodyEnd(page, nav.getBytes("UTF-8"));
+                                    } catch (Exception ignored) {}
+                                }
+                                write(out, method, 200, "OK", "text/html; charset=" + charset,
+                                        page, -1, -1, -1, null);
+                                return;
+                            }
+                        }
+                        page = conv.epubToHtml(c, title);
+                    } else {
+                        page = conv.docxToHtml(c, title);
+                    }
                 }
                 if (page == null) { friendlyNotFound(out, method, rel); return; }
                 /* Converted Word/TXT pages need the reading bridge too, otherwise

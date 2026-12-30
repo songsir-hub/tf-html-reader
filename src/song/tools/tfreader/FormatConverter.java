@@ -930,6 +930,21 @@ public class FormatConverter {
     }
 
     /**
+     * Returns the inner path of the sole spine chapter when this EPUB has exactly
+     * one readable chapter, else null. Callers use this to skip the chapter list
+     * page for single-chapter books (a one-line list adds nothing) and open the
+     * chapter directly. Multi-chapter books (size != 1) return null and keep the
+     * list page unchanged.
+     */
+    public String epubSingleChapter(ZipIndex.Container c) {
+        if (c == null) return null;
+        EpubInfo info = epubInfo(c);
+        if (info.warning != null) return null;
+        if (info.paths.size() != 1) return null;
+        return info.paths.get(0);
+    }
+
+    /**
      * Fixed prev / TOC / next bar for a chapter page. Returns null when this page
      * is not a spine chapter (so ordinary EPUB assets are left untouched).
      */
