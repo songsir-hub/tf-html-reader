@@ -67,7 +67,9 @@ ck('音色解析失败时不标记已配置，下一句重试（新装机旁白�
    () => assert.ok(/boolean voiceResolved = true;/.test(s) &&
                    /if \(voiceResolved\) appliedCfg = cfgKey;/.test(s) &&
                    /pickAutoVoice\(vs, loc\)/.test(s) &&
-                   /setVoiceFor\(isZh \? "zh" : "en", auto\.getName\(\)\)/.test(s),
+                   /* 2026-12-30: 只回写确有设置项的 zh/en，避免 ja 等语种污染 en 存档 */
+                   /setVoiceFor\("zh", auto\.getName\(\)\)/.test(s) &&
+                   /setVoiceFor\("en", auto\.getName\(\)\)/.test(s),
      'voice-resolution retry / stale-voice repair guard removed'));
 
 // --- 2026-12-17: onEnd 乱序保护不得回退 ---
