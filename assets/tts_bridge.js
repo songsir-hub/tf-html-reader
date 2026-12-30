@@ -810,21 +810,38 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
 
   var RATES = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
   var RATE_LABELS = ['0.8×', '1.0×', '1.25×', '1.5×', '1.75×', '2.0×', '3.0×'];
+  /* 2026-12-30 Song: 会话行按钮文案一律走 UI_TXT，不再硬编码英文
+     "Read English / Pause / Resume / Stop"。旧版 en 桶硬编码英文，导致
+     日语书/中日对照书里日语会话行显示 "Pause/Stop" 或 "Read English"，
+     与引擎实际朗读的日语不符。 */
   var LABEL = {
     zh: { play: UI_TXT.playZh, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done },
-    en: { play: 'Read English', pause: 'Pause', resume: 'Resume', restart: 'Re-read', stop: 'Stop', done: 'Finished' },
+    en: { play: UI_TXT.playZh, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done },
     seq: { play: UI_TXT.seqPlay, pause: UI_TXT.pause, resume: UI_TXT.resume, restart: UI_TXT.restart, stop: UI_TXT.stop, done: UI_TXT.done }
   };
 
-  /* Per-language play-button label. The reading bar groups every non-Chinese
-     script (Japanese / Korean / Cyrillic / Greek / Latin) into one bucket, so the
-     label reflects whatever locales that bucket actually contains instead of a
-     hard-coded "English". */
-  var LANG_NAME = {
-    'zh-CN': UI_TXT.playZh, 'en-US': 'Read English', 'ja-JP': '日本語', 'ko-KR': '한국어',
-    'fr-FR': 'Français', 'de-DE': 'Deutsch', 'ru-RU': 'Русский',
-    'es-ES': 'Español', 'el-GR': 'Ελληνικά'
+  /* Per-language play-button label: show the REAL script detected in the bucket,
+     localized to the current UI language. Kept outside UI_DICT on purpose so the
+     12-language table parity guard (JS keys == Java enKeys()) stays untouched. */
+  var LANG_NAME_ZH = {
+    'zh-CN': UI_TXT.playZh, 'en-US': '读英语', 'ja-JP': '读日语', 'ko-KR': '读韩语',
+    'fr-FR': '读法语', 'de-DE': '读德语', 'es-ES': '读西班牙语', 'ru-RU': '读俄语',
+    'el-GR': '读希腊语', 'pt-PT': '读葡萄牙语', 'hi-IN': '读印地语', 'ar-SA': '读阿拉伯语'
   };
+  var LANG_NAME_ZH_TW = {
+    'zh-CN': UI_TXT.playZh, 'en-US': '讀英語', 'ja-JP': '讀日語', 'ko-KR': '讀韓語',
+    'fr-FR': '讀法語', 'de-DE': '讀德語', 'es-ES': '讀西班牙語', 'ru-RU': '讀俄語',
+    'el-GR': '讀希臘語', 'pt-PT': '讀葡萄牙語', 'hi-IN': '讀印地語', 'ar-SA': '讀阿拉伯語'
+  };
+  var LANG_NAME_EN = {
+    'zh-CN': 'Read Chinese', 'en-US': 'Read English', 'ja-JP': 'Read Japanese', 'ko-KR': 'Read Korean',
+    'fr-FR': 'Read French', 'de-DE': 'Read German', 'es-ES': 'Read Spanish', 'ru-RU': 'Read Russian',
+    'el-GR': 'Read Greek', 'pt-PT': 'Read Portuguese', 'hi-IN': 'Read Hindi', 'ar-SA': 'Read Arabic'
+  };
+  var LANG_NAME = (UI_LANG.indexOf('zh-TW') === 0) ? LANG_NAME_ZH_TW
+                : (UI_LANG.indexOf('zh') === 0) ? LANG_NAME_ZH : LANG_NAME_EN;
+  var MULTI_PREFIX = (UI_LANG.indexOf('zh-TW') === 0) ? '讀 '
+                   : (UI_LANG.indexOf('zh') === 0) ? '读 ' : 'Read ';
   function sessLabel(lang) {
     var chunks = S[lang].chunks, seen = {}, order = [], i;
     for (i = 0; i < chunks.length; i++) {
@@ -832,7 +849,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
       if (!seen[l]) { seen[l] = true; order.push(l); }
     }
     if (order.length === 1) return LANG_NAME[order[0]] || (lang === 'zh' ? UI_TXT.playZh : 'Read');
-    return (lang === 'zh' ? '读 ' : 'Read ') + order.length + UI_TXT.sessions;
+    return MULTI_PREFIX + order.length + UI_TXT.sessions;
   }
 
   function textOf(el) { return (el.textContent || '').replace(/\s+/g, ' ').trim(); }
@@ -2153,7 +2170,7 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
       if (s.playing) btnHtml = '&#10073;&#10073; ' + l.pause;
       else if (s.idx >= s.chunks.length && s.idx > 0) btnHtml = '&#9654; ' + l.restart;
       else if (s.idx > 0) btnHtml = '&#9654; ' + l.resume;
-      else btnHtml = '&#9654; ' + l.play;
+      else btnHtml = '&#9654; ' + (lang === 'seq' ? l.play : sessLabel(lang));
       put(host.querySelector('.__tf_play'), 'innerHTML', btnHtml, v, 'btn');
       var total = s.chunks.length || 1;
       put(host.querySelector('.__tf_prog i').style, 'width',
