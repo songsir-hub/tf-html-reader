@@ -681,11 +681,16 @@ public class TtsBridge {
                (setVoiceFor() -> zhVoiceOverride/enVoiceOverride, persisted), then
                to engine auto-matching. */
             String langKey = (lang == null) ? "" : lang;
+            /* 2026-12-30 Song: 日语等非中英语种。旧代码 isZh=false → 走
+               enVoiceOverride（空），MultiTTS 引擎在 setLanguage(ja-JP) 后
+               仍用中文 voice 合成日语文本 → 日语念成中文腔。
+               修：只有 zh 用 zhVoiceOverride；其余语种一律交给引擎
+               按 setLanguage 自行匹配（voiceOverride 为 null 时）。 */
             boolean isZh = langKey.startsWith("zh");
-            String perLang = isZh ? zhVoiceOverride : enVoiceOverride;
-            String override = (voiceOverride != null)
-                    ? voiceOverride
-                    : (perLang != null && perLang.length() > 0 ? perLang : null);
+            String perLang = (voiceOverride == null)
+                    ? (isZh ? zhVoiceOverride : null)
+                    : voiceOverride;
+            String override = (perLang != null && perLang.length() > 0) ? perLang : null;
             Locale loc = parseLocale(lang);
             /* 2026-11-16 fix: the cache key must carry BOTH the voice AND the
                language. The old "V:" + override form was constant for a whole
