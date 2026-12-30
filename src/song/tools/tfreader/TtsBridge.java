@@ -784,8 +784,14 @@ public class TtsBridge {
                                     Voice auto = pickAutoVoice(vs, loc);
                                     if (auto != null) {
                                         tts.setVoice(auto);
-                                        try { setVoiceFor(isZh ? "zh" : "en", auto.getName()); }
-                                        catch (Throwable ignored) {}
+                                        /* 2026-12-30 Song: 旧代码 isZh ? "zh" : "en" 会把
+                                           ja-KO 等自动挑到的音色写进 en 存档，污染英文设置。
+                                           只回写确实有设置项的 zh/en；其余语种不写。 */
+                                        try {
+                                            String al = loc.getLanguage();
+                                            if ("zh".equalsIgnoreCase(al)) setVoiceFor("zh", auto.getName());
+                                            else if ("en".equalsIgnoreCase(al)) setVoiceFor("en", auto.getName());
+                                        } catch (Throwable ignored) {}
                                     } else voiceResolved = false;
                                 }
                             }
