@@ -286,15 +286,15 @@ public class LocalHttpServer {
                             if (data != null && (DocUtil.mimeOf(single).equals("text/html")
                                     || looksLikeHtml(data))) {
                                 String charset = detectCharset(data);
-                                byte[] page = injectBridge(data);
+                                byte[] singlePage = injectBridge(data);
                                 String nav = conv.chapterNav(rel, single);
                                 if (nav != null) {
                                     try {
-                                        page = injectBeforeBodyEnd(page, nav.getBytes("UTF-8"));
+                                        singlePage = injectBeforeBodyEnd(singlePage, nav.getBytes("UTF-8"));
                                     } catch (Exception ignored) {}
                                 }
                                 write(out, method, 200, "OK", "text/html; charset=" + charset,
-                                        page, -1, -1, -1, null);
+                                        singlePage, -1, -1, -1, null);
                                 return;
                             }
                         }
