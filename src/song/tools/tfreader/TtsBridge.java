@@ -898,12 +898,17 @@ public class TtsBridge {
     }
 
     /** 2026-12-15: 「自动」兜底用的音色挑选。从引擎音色表里找与本句语种一致的
-       音色（排 NOT_SET 哨兵）。语种相同优先「地区也一致」的，其次第一个。 */
+       音色（排 NOT_SET 哨兵）。语种相同优先「地区也一致」的，其次第一个。
+       2026-12-30 Song: MultiTTS 的中音色 locale 声明为空（引擎未上报 BCP-47），
+       旧代码 vlang 为空直接 continue → 中语句自动兜底挑不到音色，读中文出错。
+       按 12-10 分级降级原则：locale 空不作否决，收进弱候选（排在明确同语种之后），
+       实在没有明确候选时才用，仍强于引擎默认回落。 */
     private static Voice pickAutoVoice(Set<Voice> vs, Locale loc) {
         if (vs == null || loc == null || loc.getLanguage() == null) return null;
         String want = loc.getLanguage();
         String cty = loc.getCountry() == null ? "" : loc.getCountry();
         Voice langOnly = null;
+        Voice emptyLocale = null;
         for (Voice v : vs) {
             if (v == null) continue;
             String nm = v.getName() == null ? "" : v.getName();
@@ -911,12 +916,16 @@ public class TtsBridge {
             Locale vl = v.getLocale();
             if (vl == null) continue;
             String vlang = vl.getLanguage();
-            if (vlang == null || vlang.isEmpty() || !vlang.equalsIgnoreCase(want)) continue;
+            if (vlang == null || vlang.isEmpty()) {
+                if (emptyLocale == null) emptyLocale = v;
+                continue;
+            }
+            if (!vlang.equalsIgnoreCase(want)) continue;
             String vcty = vl.getCountry() == null ? "" : vl.getCountry();
             if (!vcty.isEmpty() && vcty.equalsIgnoreCase(cty)) return v;
             if (langOnly == null) langOnly = v;
         }
-        return langOnly;
+        return langOnly != null ? langOnly : emptyLocale;
     }
 
     @JavascriptInterface
