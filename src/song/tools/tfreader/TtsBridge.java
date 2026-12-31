@@ -83,13 +83,31 @@ public class TtsBridge {
     private static final String PREF = "tf_reader";
     private static final String KEY_VOICE = "tts_voice_name";
     private static final String KEY_RATE = "tts_rate_idx";
-    /* 1.6.5: per-language preferred voices (Chinese vs English), so a user can
-       pick a male Chinese voice and a female English voice at the same time.
-       Empty string = "auto" (let the engine match the sentence's own locale). */
+    /* 1.6.5: per-language preferred voices, so a user can pick a male Chinese
+       voice and a female English voice at the same time.
+       Empty string = "auto" (let the engine match the sentence's own locale).
+       2026-12-31: generalized from zh/en only to ANY base language
+       (zh/en/ja/ko/ru/...); key = "tts_voice_" + base language code. The old
+       tts_voice_zh / tts_voice_en keys stay valid (same naming). */
     private static final String KEY_VOICE_ZH = "tts_voice_zh";
     private static final String KEY_VOICE_EN = "tts_voice_en";
-    private String zhVoiceOverride = "";
-    private String enVoiceOverride = "";
+    private static final String KEY_VOICE_LANG_PREFIX = "tts_voice_";
+    private final java.util.HashMap<String, String> langVoices = new java.util.HashMap<String, String>();
+
+    /** Base language code: "ja-JP"/"ja_JP" -> "ja", "zh-CN" -> "zh". */
+    private static String baseLang(String lang) {
+        if (lang == null) return "";
+        String s = lang.trim().toLowerCase(Locale.US).replace('_', '-');
+        int i = s.indexOf('-');
+        if (i > 0) s = s.substring(0, i);
+        return s;
+    }
+
+    /** Saved per-language default voice ("" = auto) for the sentence's language. */
+    private String langVoice(String lang) {
+        String v = langVoices.get(baseLang(lang));
+        return v == null ? "" : v;
+    }
 
     public TtsBridge(Activity act, WebView web, StateListener listener) {
         this.act = act;
@@ -103,12 +121,34 @@ public class TtsBridge {
                     .getString(KEY_VOICE, "");
             if (saved != null && saved.length() > 0) voiceOverride = saved;
         } catch (Throwable ignored) {}
-        /* 1.6.5: restore per-language preferred voices (empty = auto). */
+        /* 1.6.5: restore per-language preferred voices (empty = auto).
+           2026-12-31: load ANY tts_voice_<lang> key (zh/en/ja/...). The legacy
+           global key tts_voice_name (KEY_VOICE) is excluded — it is the old
+           single-voice override, not a language bucket. */
         try {
             android.content.SharedPreferences sp =
                     act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE);
-            zhVoiceOverride = sp.getString(KEY_VOICE_ZH, "") == null ? "" : sp.getString(KEY_VOICE_ZH, "");
-            enVoiceOverride = sp.getString(KEY_VOICE_EN, "") == null ? "" : sp.getString(KEY_VOICE_EN, "");
+            java.util.Map<String, ?> all = sp.getAll();
+            if (all != null) {
+                for (java.util.Map.Entry<String, ?> e : all.entrySet()) {
+                    String k = e.getKey();
+                    if (k == null || !k.startsWith(KEY_VOICE_LANG_PREFIX)) continue;
+                    if (KEY_VOICE.equals(k)) continue;
+                    Object v = e.getValue();
+                    if (!(v instanceof String)) continue;
+                    String code = baseLang(k.substring(KEY_VOICE_LANG_PREFIX.length()));
+                    if (code.length() > 0) langVoices.put(code, (String) v);
+                }
+            }
+            /* 兼容旧字段读取：确保 zh/en 两个键一定被读进来。 */
+            if (!langVoices.containsKey("zh")) {
+                String zh = sp.getString(KEY_VOICE_ZH, "");
+                langVoices.put("zh", zh == null ? "" : zh);
+            }
+            if (!langVoices.containsKey("en")) {
+                String en = sp.getString(KEY_VOICE_EN, "");
+                langVoices.put("en", en == null ? "" : en);
+            }
         } catch (Throwable ignored) {}
         /* 2026-11-30 (Song): Android 4.4 is NO LONGER excluded by SDK version.
            A 讯飞语音引擎 3.0 install on a 4.4 handset was verified working in the
@@ -455,28 +495,33 @@ public class TtsBridge {
     }
 
     /* 1.6.5: per-language preferred voice. JS settings panel calls this with
-       lang="zh" or "en" and a voice name ("" = auto). Persisted and applied in
-       doSpeak() ahead of the legacy global voiceOverride. */
+       a base language code (zh/en/ja/ko/...) and a voice name ("" = auto).
+       Persisted under tts_voice_<lang> and applied in doSpeak() ahead of the
+       legacy global voiceOverride. 2026-12-31 generalized from zh/en only. */
     @JavascriptInterface
     public void setVoiceFor(String lang, String name) {
+        String code = baseLang(lang);
+        if (code.length() == 0) return;
         String n = (name == null) ? "" : name;
-        boolean isZh = "zh".equals(lang);
-        if (isZh) zhVoiceOverride = n; else enVoiceOverride = n;
+        langVoices.put(code, n);
         try {
             act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
                     .edit()
-                    .putString(isZh ? KEY_VOICE_ZH : KEY_VOICE_EN, n)
+                    .putString(KEY_VOICE_LANG_PREFIX + code, n)
                     .commit();
         } catch (Throwable ignored) {}
     }
 
-    /** Returns the persisted per-language voice for "zh"/"en" ("" = auto). */
+    /** Returns the persisted per-language voice for any base language code ("" = auto). */
     @JavascriptInterface
     public String getSavedVoiceFor(String lang) {
-        boolean isZh = "zh".equals(lang);
+        String code = baseLang(lang);
+        if (code.length() == 0) return "";
+        String v = langVoices.get(code);
+        if (v != null) return v;
         try {
             return act.getSharedPreferences(PREF, android.content.Context.MODE_PRIVATE)
-                    .getString(isZh ? KEY_VOICE_ZH : KEY_VOICE_EN, "");
+                    .getString(KEY_VOICE_LANG_PREFIX + code, "");
         } catch (Throwable e) { return ""; }
     }
 
@@ -684,11 +729,11 @@ public class TtsBridge {
             /* 2026-12-30 Song: 日语等非中英语种。旧代码 isZh=false → 走
                enVoiceOverride（空），MultiTTS 引擎在 setLanguage(ja-JP) 后
                仍用中文 voice 合成日语文本 → 日语念成中文腔。
-               修：只有 zh 用 zhVoiceOverride；其余语种一律交给引擎
-               按 setLanguage 自行匹配（voiceOverride 为 null 时）。 */
-            boolean isZh = langKey.startsWith("zh");
+               修（2026-12-31 泛化）：任何语种都按自己语种取「设置里为该语种
+               选定的默认音色」（langVoices，key=base lang），没有再交给引擎
+               setLanguage 自动匹配。中文音色只对中文句生效，不会串台。 */
             String perLang = (voiceOverride == null)
-                    ? (isZh ? zhVoiceOverride : null)
+                    ? langVoice(langKey)
                     : voiceOverride;
             String override = (perLang != null && perLang.length() > 0) ? perLang : null;
             Locale loc = parseLocale(lang);
@@ -786,11 +831,14 @@ public class TtsBridge {
                                         tts.setVoice(auto);
                                         /* 2026-12-30 Song: 旧代码 isZh ? "zh" : "en" 会把
                                            ja-KO 等自动挑到的音色写进 en 存档，污染英文设置。
-                                           只回写确实有设置项的 zh/en；其余语种不写。 */
+                                           2026-12-31：langVoices 已泛化为按语种分键
+                                           (tts_voice_<base>)，任何语种回写都写进自己
+                                           语种的键，不会再污染英文设置。 */
                                         try {
                                             String al = loc.getLanguage();
                                             if ("zh".equalsIgnoreCase(al)) setVoiceFor("zh", auto.getName());
                                             else if ("en".equalsIgnoreCase(al)) setVoiceFor("en", auto.getName());
+                                            else if (al != null && al.length() > 0) setVoiceFor(al, auto.getName());
                                         } catch (Throwable ignored) {}
                                     } else voiceResolved = false;
                                 }

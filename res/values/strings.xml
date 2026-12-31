@@ -125,8 +125,9 @@
     <string name="settings_rate_label">语速</string>
     <string name="settings_voice_zh">中文音色</string>
     <string name="settings_voice_en">英文音色</string>
+    <string name="settings_voice_lang_fmt">%1$s音色</string>
     <string name="settings_voice_auto">自动</string>
-    <string name="settings_voice_hint">中英各设一个默认音色，默认「自动」按段落语种匹配；也可指定固定音色。断网也能朗读：在系统「文本转语音」里选用本机引擎即可。若对音质要求较高，可安装系统支持的、更接近真人效果的语音引擎与音色。</string>
+    <string name="settings_voice_hint">按当前文件里出现的语言各设一个默认音色（如中文、英文、日语），默认「自动」按段落语种匹配；也可指定固定音色。断网也能朗读：在系统「文本转语音」里选用本机引擎即可。若对音质要求较高，可安装系统支持的、更接近真人效果的语音引擎与音色。</string>
     <string name="settings_offline_only">仅用离线音色</string>
     <string name="settings_offline_only_on">开</string>
     <string name="settings_offline_only_off">关</string>

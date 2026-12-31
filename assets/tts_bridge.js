@@ -2449,6 +2449,23 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
 
   /* ===================== 5. public hooks for the Java layer ===================== */
   window.__tfStopAll = function () { stopAll(); };
+  /* 2026-12-31: languages present in the current document, as base codes
+     ("ja","zh","en",...), ordered by first appearance. The Android settings
+     panel asks for this so the voice pickers match the languages the file
+     actually uses (e.g. a 中日对照 book shows 中文音色 + 日语音色). */
+  window.__tfDocLangs = function () {
+    try {
+      var arr = (S.seq && S.seq.chunks && S.seq.chunks.length)
+        ? S.seq.chunks
+        : ((S.zh.chunks || []).concat(S.en.chunks || []));
+      var seen = {}, out = [], i, l;
+      for (i = 0; i < arr.length; i++) {
+        l = String((arr[i] && arr[i].lang) || 'zh-CN').toLowerCase().split(/[-_]/)[0];
+        if (l && !seen[l]) { seen[l] = true; out.push(l); }
+      }
+      return out;
+    } catch (e) { return []; }
+  };
   /* 2026-12-19 Song: Java 侧 TTS 绑定掉线重建（restartEngine）成功后的回调。
      重建期间在念的那句被 Java 丢弃（见 TtsBridge.restartEngine），JS 侧
      watchdog 还在等超时 → 听感是"卡住一段"。这里立刻把当前 head 重发一遍，

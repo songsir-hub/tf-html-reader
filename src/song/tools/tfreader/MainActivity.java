@@ -1688,10 +1688,70 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
     }
 
     /* 1.6.5 (Song): settings panel. About (version / official account / email)
-       moves in here from the standalone about popup, plus the new per-language
-       voice pickers (Chinese + English) that drive the TTS bridge's zhVoiceOverride
-       / enVoiceOverride. The full about.html remains reachable via a button. */
+       moves in here from the standalone about popup, plus the per-language
+       voice pickers that drive the TTS bridge's zhVoiceOverride/enVoiceOverride.
+       The full about.html remains reachable via a button.
+       2026-12-31: the voice rows now follow the languages the CURRENT FILE
+       actually contains (detected from the page's chunk locales). A Japanese +
+       Chinese book shows 中文音色 + 日语音色; when the page cannot be queried
+       (library screen / not loaded yet) it falls back to 中文 + 英文. */
     private void showSettings() {
+        final String[] fallback = new String[] { "zh", "en" };
+        try {
+            if (web != null) {
+                web.evaluateJavascript(
+                        "(function(){try{return (window.__tfDocLangs?window.__tfDocLangs():[]);}catch(e){return [];}})()",
+                        new ValueCallback<String>() {
+                            public void onReceiveValue(final String s) {
+                                final String[] langs = parseDocLangs(s, fallback);
+                                showSettingsWithLangs(langs);
+                            }
+                        });
+                return;
+            }
+        } catch (Throwable ignored) {}
+        showSettingsWithLangs(fallback);
+    }
+
+    /** Parse the JSON array returned by window.__tfDocLangs() into base language
+        codes; falls back to the caller's default when empty/invalid. */
+    private static String[] parseDocLangs(String s, String[] fallback) {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(s == null ? "[]" : s);
+            java.util.List<String> out = new java.util.ArrayList<String>();
+            for (int i = 0; i < a.length(); i++) {
+                String c = a.optString(i, "").toLowerCase(java.util.Locale.US);
+                int k = c.indexOf('-');
+                if (k > 0) c = c.substring(0, k);
+                if (c.length() >= 2 && !out.contains(c)) out.add(c);
+            }
+            if (!out.isEmpty()) return out.toArray(new String[0]);
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
+    /** 2026-12-31: one voice picker per language present in the current file. */
+    private String voiceRowLabel(String code) {
+        if ("zh".equals(code)) return I18n.t(R.string.settings_voice_zh);
+        if ("en".equals(code)) return I18n.t(R.string.settings_voice_en);
+        String name = code;
+        try {
+            String d = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault());
+            if (d != null && d.length() > 0) name = d;
+        } catch (Throwable ignored) {
+            try {
+                String d = new java.util.Locale(code).getDisplayLanguage(java.util.Locale.getDefault());
+                if (d != null && d.length() > 0) name = d;
+            } catch (Throwable ignored2) {}
+        }
+        try {
+            return String.format(I18n.t(R.string.settings_voice_lang_fmt), name);
+        } catch (Throwable e) {
+            return name + " voice";
+        }
+    }
+
+    private void showSettingsWithLangs(String[] docLangs) {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * getResources().getDisplayMetrics().density);
@@ -1712,8 +1772,11 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
         vhint.setText(I18n.t(R.string.settings_voice_hint));
         vhint.setTextSize(12f);
         inner.addView(vhint);
-        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_zh), "zh"));
-        inner.addView(voicePickerRow(I18n.t(R.string.settings_voice_en), "en"));
+        String[] langs = (docLangs == null || docLangs.length == 0)
+                ? new String[] { "zh", "en" } : docLangs;
+        for (int i = 0; i < langs.length; i++) {
+            inner.addView(voicePickerRow(voiceRowLabel(langs[i]), langs[i]));
+        }
         /* Background: reuse the existing theme picker dialog. */
         /* 2026-12-12 Song: value 从按钮文字「背景」改为当前背景短名（如「豆绿」），
            点整行仍弹主题选择器。 */
@@ -2054,13 +2117,24 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 /* 2026-12-12 (Song): 与 tts_bridge.js populateVoiceSel 口径统一——
                    旧的"只认 lang 前缀"会把 TTS Server 报成 zh-CN/空的微软英文音色挡在英文行外。
                    改为分级：lang 明确一致→用；lang 空→认名字标记（英文组放行，中文组只收确定的）；
-                   lang 明确是别的语种→不套用。 */
+                   lang 明确是别的语种→不套用。
+                   2026-12-31：泛化到任意语种（ja/ko/ru/...），每语种一个名字 hint；
+                   原先非 en 一律走"非英文"条件，会把日语/韩语音色混进中文行。 */
                 "var hint=/(english|英文|-en-|\\(en\\)|en-us|en_us|en-gb|_en_)/i;" +
+                "var hints={ja:/(japanese|日语|日語|日本語|-ja-|\\(ja\\)|ja-jp|ja_jp|_ja_)/i," +
+                "ko:/(korean|韩语|韓語|-ko-|ko-kr|ko_kr|_ko_)/i," +
+                "ru:/(russian|俄语|俄語|-ru-|ru-ru|ru_ru|_ru_)/i," +
+                "fr:/(french|法语|法語|-fr-|fr-fr|_fr_)/i," +
+                "de:/(german|德语|德語|-de-|de-de|_de_)/i," +
+                "es:/(spanish|西班牙语|-es-|es-es|_es_)/i," +
+                "el:/(greek|希腊语|-el-|el-gr|_el_)/i};" +
                 "var list=[];for(var i=0;i<v.length;i++){" +
                 "var l=(v[i].lang||'').toLowerCase();var nm=v[i].name||'';if(!nm)continue;" +
                 "var want='" + lang + "';" +
                 "if(l.indexOf(want)===0){list.push(nm);}" +
-                "else if(l===''){if(want==='en'?hint.test(nm):!(/(english|英文|en-us|_en_)/i).test(nm))list.push(nm);}" +
+                "else if(l===''){if(want==='en'){if(hint.test(nm))list.push(nm);}" +
+                "else if(want==='zh'){if(!hint.test(nm))list.push(nm);}" +
+                "else {var hh=hints[want]||null;if(hh&&hh.test(nm))list.push(nm);}}" +
                 "}" +
                 "return list;}" +
                 "catch(e){return [];}})()",

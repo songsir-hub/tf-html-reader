@@ -125,8 +125,9 @@
     <string name="settings_rate_label">Speed</string>
     <string name="settings_voice_zh">Chinese voice</string>
     <string name="settings_voice_en">English voice</string>
+    <string name="settings_voice_lang_fmt">%1$s voice</string>
     <string name="settings_voice_auto">Auto</string>
-    <string name="settings_voice_hint">Pick a default voice per language; \"Auto\" (the default) matches each paragraph by its language, or you can pin a fixed voice. Reading works offline: just pick an on-device engine in the system Text-to-Speech settings. If you want higher-quality audio, you can install a system-supported voice engine and voices that sound closer to a real person.</string>
+    <string name="settings_voice_hint">One default voice per language found in the current file (e.g. Chinese, English, Japanese); \"Auto\" (the default) matches each paragraph by its language, or you can pin a fixed voice. Reading works offline: just pick an on-device engine in the system Text-to-Speech settings. If you want higher-quality audio, you can install a system-supported voice engine and voices that sound closer to a real person.</string>
     <string name="settings_offline_only">Offline voices only</string>
     <string name="settings_offline_only_on">On</string>
     <string name="settings_offline_only_off">Off</string>
