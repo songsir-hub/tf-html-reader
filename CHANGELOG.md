@@ -1,5 +1,19 @@
 # 更新日志 / Changelog
 
+## 1.6.21 (2027-01-01)
+
+**中文**
+
+- **按文件语种生成音色选项**：设置面板不再固定「中文/英文」两行，而是读取当前文件实际出现的语言生成对应音色行（如中日对照显示「日文音色」「中文音色」）；支持选择并持久化非中英音色（日语 Keita/Nanami 等）。
+- **多语言识别与回退补强**：段落脚本识别补阿拉伯文、天城文、泰文、希伯来文；`setLanguage` 检查返回码并在引擎不支持时回退提示；弱候选空 locale 音色仅在目标语种允许时采用；`parseLocale` 补 pt/hi/ar/th/he；关于页对非中文系统语言只显示英文。
+- **朗读稳定性**：底部会话栏按真实检测语种本地化显示（「读中文 / 读日语」等）；放宽 watchdog 重发阈值，修复 MultiTTS 切节延迟导致小节标题重读与卡顿。
+
+**English**
+
+- **File-language-driven voice pickers**: Settings now builds one voice row per language actually detected in the open document (e.g. Japanese + Chinese for bilingual books) instead of fixed Chinese/English rows; non-zh/en voices (Japanese Keita/Nanami, etc.) can be selected and persist per language.
+- **Wider language support & safer fallback**: script detection adds Arabic, Devanagari, Thai and Hebrew; `setLanguage` checks its return code and warns on unsupported languages; empty-locale voices are only accepted as weak matches where appropriate; `parseLocale` adds pt/hi/ar/th/he; the About page shows English for non-Chinese UI locales.
+- **Reading stability**: the bottom TTS bar labels sessions with the real detected language, and the relaxed watchdog threshold stops MultiTTS section-swap delays from re-reading headings.
+
 ## 1.6.20 (2026-12-26)
 
 **中文**
