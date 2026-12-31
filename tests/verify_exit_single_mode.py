@@ -33,7 +33,7 @@ m = re.search(r'if\s*\(\s*safIndex\s*==\s*null\s*\)\s*\{[\s\S]*?persistedTreeUri
 assert m, 'loadTree() must fall back to persistedTreeUri() when safIndex is null'
 
 # toast wording must mention both escape hatches (选目录 + 再开一本)
-for lang in ['values', 'values-en', 'values-zh-rTW']:
+for lang in ['values', 'values-en', 'values-zh-rTW', 'values-zh-rCN']:
     text = R(f'res/{lang}/strings.xml')
     mm = re.search(r'name="toast_single_mode">([^<]+)<', text)
     assert mm, f'{lang}: toast_single_mode missing'

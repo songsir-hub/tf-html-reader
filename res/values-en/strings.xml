@@ -157,4 +157,5 @@
     <string name="lang_traditional">Traditional Chinese</string>
     <string name="web_damaged">, or the file is damaged.</string>
     <string name="web_count_prefix">Total </string>
+    <string name="toast_lang_unsupported">The speech engine does not support this language (%1$s); falling back to another voice.</string>
 </resources>

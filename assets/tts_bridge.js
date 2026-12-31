@@ -858,7 +858,9 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
      / Greek each get their own tag; Latin falls back to en-US. A Chinese paragraph
      that merely contains a Latin word still reads as zh-CN. */
   function detectLocale(text) {
-    var hira = 0, kana = 0, hang = 0, cjk = 0, cyr = 0, gre = 0, lat = 0, i, ch, c;
+    /* 2026-12-31: 增加阿拉伯/天城文(印地)/泰/希伯来脚本识别（旧版这些文字全部落到
+      末尾兜底 return 'zh-CN' → 用中文音色念阿拉伯语/印地语）。 */
+    var hira = 0, kana = 0, hang = 0, cjk = 0, cyr = 0, gre = 0, arab = 0, deva = 0, thai = 0, hebr = 0, lat = 0, i, ch, c;
     for (i = 0; i < text.length; i++) {
       ch = text.charAt(i); c = text.charCodeAt(i);
       if (c >= 0x3040 && c <= 0x309f) hira++;            /* hiragana */
@@ -867,12 +869,20 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
       else if ((c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3400 && c <= 0x4dbf)) cjk++;
       else if (c >= 0x0400 && c <= 0x04ff) cyr++;         /* cyrillic */
       else if (c >= 0x0370 && c <= 0x03ff) gre++;         /* greek */
+      else if (c >= 0x0600 && c <= 0x06ff) arab++;        /* arabic */
+      else if (c >= 0x0900 && c <= 0x097f) deva++;        /* devanagari (hindi) */
+      else if (c >= 0x0e00 && c <= 0x0e7f) thai++;        /* thai */
+      else if (c >= 0x0590 && c <= 0x05ff) hebr++;        /* hebrew */
       else if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) lat++;
     }
     if (hira + kana > 0) return 'ja-JP';
     if (hang > 0) return 'ko-KR';
     if (cyr > 0) return 'ru-RU';
     if (gre > 0) return 'el-GR';
+    if (arab > 0) return 'ar-SA';
+    if (deva > 0) return 'hi-IN';
+    if (thai > 0) return 'th-TH';
+    if (hebr > 0) return 'he-IL';
     /* 2026-12-16 Song: 「点读跳句」修正。旧判据 cjk > lat 比的是「字母个数」：
        中文句里夹英文型号名/哈希（Android / Chrome / boya-reader-v1.3.9 / SHA-256…）
        一多就整句被判成 en-US → 中文会话（含双击点读）把它跳过（使用说明里点了

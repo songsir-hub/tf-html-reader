@@ -71,7 +71,7 @@ push('about.html 含十二语种离线说明（中英）',
 
 /* 6) 三语资源 parity */
 {
-  const res = ['res/values/strings.xml', 'res/values-en/strings.xml', 'res/values-zh-rTW/strings.xml'];
+  const res = ['res/values/strings.xml', 'res/values-en/strings.xml', 'res/values-zh-rTW/strings.xml', 'res/values-zh-rCN/strings.xml'];
   const sets = res.map(p => new Set([...R(p).matchAll(/<string\s+name="([^"]+)"/g)].map(m => m[1])));
   const base = sets[0];
   const eq = sets.every(s => s.size === base.size && [...base].every(k => s.has(k)));

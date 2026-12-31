@@ -12,7 +12,7 @@ const assert = require('assert');
 
 const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const RES = ['res/values/strings.xml', 'res/values-en/strings.xml',
-  'res/values-zh-rTW/strings.xml'];
+  'res/values-zh-rTW/strings.xml', 'res/values-zh-rCN/strings.xml'];
 const sets = [];
 const texts = [];
 

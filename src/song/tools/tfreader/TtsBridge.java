@@ -93,6 +93,8 @@ public class TtsBridge {
     private static final String KEY_VOICE_EN = "tts_voice_en";
     private static final String KEY_VOICE_LANG_PREFIX = "tts_voice_";
     private final java.util.HashMap<String, String> langVoices = new java.util.HashMap<String, String>();
+    /* 2026-12-31: 已提示过「引擎不支持该语言」的语种，避免每句都弹。 */
+    private final Set<String> langWarned = new HashSet<String>();
 
     /** Base language code: "ja-JP"/"ja_JP" -> "ja", "zh-CN" -> "zh". */
     private static String baseLang(String lang) {
@@ -761,10 +763,25 @@ public class TtsBridge {
                    its own locale; applying it afterwards can undo this. The voice
                    block below therefore only applies a voice that is not known to
                    be of a different language — see the graded rules there. */
-                try { tts.setLanguage(loc); }
-                catch (Throwable t) {
-                    try { tts.setLanguage("en".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA); }
-                    catch (Throwable ignored) {}
+                /* 2026-12-31: setLanguage() 返回码必须检查——引擎缺该语种数据时不抛异常，
+                   只返回 LANG_MISSING_DATA(-1)/LANG_NOT_SUPPORTED(-2)。旧代码 try/catch
+                   只看异常 → 静默沿用上一语种（如选印地语却用中文音）。判 < LANG_AVAILABLE
+                   即不支持：回退 en（目标为 zh 则回退 zh），并每语种提示一次。 */
+                boolean langSupported = false;
+                try {
+                    int lr = tts.setLanguage(loc);
+                    langSupported = lr >= TextToSpeech.LANG_AVAILABLE;
+                } catch (Throwable t) {
+                    langSupported = false;
+                }
+                if (!langSupported) {
+                    try {
+                        int lr2 = tts.setLanguage("zh".equals(loc.getLanguage()) ? Locale.US : Locale.CHINA);
+                        if (lr2 < TextToSpeech.LANG_AVAILABLE) {
+                            try { tts.setLanguage(Locale.US); } catch (Throwable ignored) {}
+                        }
+                    } catch (Throwable ignored) {}
+                    warnLangUnsupported(loc);
                 }
                 /* 2026-12-10 (Song): 用户报「联网的英文音色不可选，英文念成中文腔」。
                    根因是 11-16 那次修复设的规则——「音色的 locale 必须和句子语种一致，
@@ -942,7 +959,59 @@ public class TtsBridge {
         if (low.startsWith("ru")) return new Locale("ru", "RU");
         if (low.startsWith("es")) return new Locale("es", "ES");
         if (low.startsWith("el")) return new Locale("el", "GR");
+        if (low.startsWith("pt")) return new Locale("pt", "PT");
+        if (low.startsWith("hi")) return new Locale("hi", "IN");
+        if (low.startsWith("ar")) return new Locale("ar", "SA");
+        if (low.startsWith("th")) return new Locale("th", "TH");
+        if (low.startsWith("he")) return Locale.forLanguageTag("he-IL");
         return Locale.CHINA;
+    }
+
+    /** 2026-12-31: 引擎不支持该语种时提示用户（每语种一次）。 */
+    private void warnLangUnsupported(Locale loc) {
+        final String code = (loc == null || loc.getLanguage() == null) ? "" : loc.getLanguage();
+        synchronized (langWarned) {
+            if (!langWarned.add(code)) return;
+        }
+        debugLog("setLanguage unsupported: " + code + " -> fallback");
+        try {
+            final String msg = String.format(I18n.t(R.string.toast_lang_unsupported), code);
+            act.runOnUiThread(new Runnable() {
+                public void run() { Toast.makeText(act, msg, Toast.LENGTH_LONG).show(); }
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    /** 2026-12-31: 空 locale 音色的名字/标签线索→语种（如 Xiaoxiao→zh、Keita→ja）。
+        用于 pickAutoVoice 弱候选的语种校验，避免印地语段落挑到中文空 locale 音色。 */
+    private static boolean voiceHintsLang(Voice v, String want) {
+        String nm = v.getName() == null ? "" : v.getName();
+        String tag = "";
+        try {
+            java.lang.reflect.Method gm = v.getClass().getMethod("getTagSet");
+            Object tagObj = gm.invoke(v);
+            if (tagObj instanceof java.util.Set) {
+                for (Object o : (java.util.Set<?>) tagObj) { if (o != null) { tag = String.valueOf(o); break; } }
+            }
+        } catch (Throwable ignored) {}
+        String s = (nm + " " + tag).toLowerCase(Locale.US).trim();
+        if (s.length() == 0) return false;
+        String w = want == null ? "" : want.toLowerCase(Locale.US);
+        if ("zh".equals(w)) return s.contains("zh") || s.contains("chinese") || s.contains("xiaoxiao") || s.contains("yunxi") || s.contains("huihui") || s.contains("yaoyao") || s.contains("kangkang");
+        if ("en".equals(w)) return s.contains("en-") || s.contains("en_") || s.contains("english") || s.contains("aria") || s.contains("guy") || s.contains("jenny") || s.contains("andrew") || s.contains("david") || s.contains("zira");
+        if ("ja".equals(w)) return s.contains("ja-") || s.contains("ja_") || s.contains("japanese") || s.contains("keita") || s.contains("nanami") || s.contains("haruka");
+        if ("ko".equals(w)) return s.contains("ko-") || s.contains("ko_") || s.contains("korean") || s.contains("heami") || s.contains("sunhi");
+        if ("ru".equals(w)) return s.contains("ru-") || s.contains("ru_") || s.contains("russian") || s.contains("svetlana") || s.contains("dmitry");
+        if ("el".equals(w)) return s.contains("el-") || s.contains("el_") || s.contains("greek") || s.contains("athina");
+        if ("fr".equals(w)) return s.contains("fr-") || s.contains("fr_") || s.contains("french") || s.contains("denise") || s.contains("henri");
+        if ("de".equals(w)) return s.contains("de-") || s.contains("de_") || s.contains("german") || s.contains("katja") || s.contains("conrad");
+        if ("es".equals(w)) return s.contains("es-") || s.contains("es_") || s.contains("spanish") || s.contains("elvira") || s.contains("alvaro");
+        if ("ar".equals(w)) return s.contains("ar-") || s.contains("ar_") || s.contains("arabic") || s.contains("hoda") || s.contains("naayf");
+        if ("hi".equals(w)) return s.contains("hi-") || s.contains("hi_") || s.contains("hindi") || s.contains("kalpana") || s.contains("hemant");
+        if ("pt".equals(w)) return s.contains("pt-") || s.contains("pt_") || s.contains("portuguese") || s.contains("raquel") || s.contains("helia");
+        if ("th".equals(w)) return s.contains("th-") || s.contains("th_") || s.contains("thai") || s.contains("achara");
+        if ("he".equals(w)) return s.contains("he-") || s.contains("he_") || s.contains("hebrew") || s.contains("asaf");
+        return s.contains(w);
     }
 
     /** 2026-12-15: 「自动」兜底用的音色挑选。从引擎音色表里找与本句语种一致的
@@ -956,7 +1025,9 @@ public class TtsBridge {
         String want = loc.getLanguage();
         String cty = loc.getCountry() == null ? "" : loc.getCountry();
         Voice langOnly = null;
-        Voice emptyLocale = null;
+        Voice emptyMatch = null;   /* 2026-12-31: 空 locale 但名字/标签 hint 对得上目标语种 */
+        Voice emptyAny = null;
+        boolean anyExplicit = false;
         for (Voice v : vs) {
             if (v == null) continue;
             String nm = v.getName() == null ? "" : v.getName();
@@ -965,15 +1036,25 @@ public class TtsBridge {
             if (vl == null) continue;
             String vlang = vl.getLanguage();
             if (vlang == null || vlang.isEmpty()) {
-                if (emptyLocale == null) emptyLocale = v;
+                if (emptyMatch == null && voiceHintsLang(v, want)) emptyMatch = v;
+                if (emptyAny == null) emptyAny = v;
                 continue;
             }
+            anyExplicit = true;
             if (!vlang.equalsIgnoreCase(want)) continue;
             String vcty = vl.getCountry() == null ? "" : vl.getCountry();
             if (!vcty.isEmpty() && vcty.equalsIgnoreCase(cty)) return v;
             if (langOnly == null) langOnly = v;
         }
-        return langOnly != null ? langOnly : emptyLocale;
+        if (langOnly != null) return langOnly;
+        if (emptyMatch != null) return emptyMatch;
+        /* 2026-12-31: 弱候选只放行两种情况——
+           ① 引擎所有音色都没声明语种（anyExplicit=false，无从判断，只能弱兜底）；
+           ② 目标就是中文（MultiTTS 的晓晓/云希 locale 为空是已知历史坑，必须兜住）。
+           其余（如印地语段落且引擎有中/英/日等明确语种音色）一律不跨语种乱挑。 */
+        if (!anyExplicit && emptyAny != null) return emptyAny;
+        if ("zh".equalsIgnoreCase(want) && emptyAny != null) return emptyAny;
+        return null;
     }
 
     @JavascriptInterface

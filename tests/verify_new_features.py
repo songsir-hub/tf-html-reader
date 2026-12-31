@@ -65,7 +65,7 @@ check("繁简字符串资源已移除", not any(('name="%s"' % k) in strs for k 
       ["settings_script_label", "script_auto", "script_simp", "script_trad"]))
 
 # ---- 三语字符串齐备（简/英/繁）----
-for lang in ["res/values/strings.xml", "res/values-en/strings.xml", "res/values-zh-rTW/strings.xml"]:
+for lang in ["res/values/strings.xml", "res/values-en/strings.xml", "res/values-zh-rTW/strings.xml", "res/values-zh-rCN/strings.xml"]:
     p = os.path.join(ROOT, lang)
     content = read(p) if os.path.exists(p) else ""
     for key in ["btn_search", "search_hint", "search_found", "search_none",

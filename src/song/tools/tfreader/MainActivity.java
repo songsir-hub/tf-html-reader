@@ -2127,7 +2127,12 @@ public class MainActivity extends Activity implements TtsBridge.StateListener {
                 "fr:/(french|法语|法語|-fr-|fr-fr|_fr_)/i," +
                 "de:/(german|德语|德語|-de-|de-de|_de_)/i," +
                 "es:/(spanish|西班牙语|-es-|es-es|_es_)/i," +
-                "el:/(greek|希腊语|-el-|el-gr|_el_)/i};" +
+                "el:/(greek|希腊语|-el-|el-gr|_el_)/i," +
+                "ar:/(arabic|阿拉伯语|-ar-|ar-sa|_ar_)/i," +
+                "hi:/(hindi|印地语|हिन्दी|-hi-|hi-in|_hi_)/i," +
+                "pt:/(portuguese|葡萄牙语|-pt-|pt-pt|pt-br|_pt_)/i," +
+                "th:/(thai|泰语|ไทย|-th-|th-th|_th_)/i," +
+                "he:/(hebrew|希伯来语|עברית|-he-|he-il|_he_)/i};" +
                 "var list=[];for(var i=0;i<v.length;i++){" +
                 "var l=(v[i].lang||'').toLowerCase();var nm=v[i].name||'';if(!nm)continue;" +
                 "var want='" + lang + "';" +

@@ -32,7 +32,7 @@ assert.ok(/btnBlackout\.setText\(on \? I18n\.t\(R\.string\.btn_blackout_on\) : I
   'switch must show its localized on/off state');
 /* Comments legitimately quote the OLD name when explaining the regression, so
    only assert on what the user can actually see on screen. */
-const stringsZh = R('res/values/strings.xml');
+const stringsZh = R('res/values-zh-rCN/strings.xml');
 assert.ok(js.indexOf('>息屏播放</button>') < 0 &&
           js.indexOf("'息屏播放 ✓'") < 0 &&
           main.indexOf('"息屏播放"') < 0 &&

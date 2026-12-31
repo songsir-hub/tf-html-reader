@@ -157,4 +157,5 @@
     <string name="lang_traditional">繁體中文</string>
     <string name="web_damaged">，或者檔案已損毀。</string>
     <string name="web_count_prefix">共 </string>
+    <string name="toast_lang_unsupported">目前語音引擎不支援該語言（%1$s），已改用其他音色。</string>
 </resources>

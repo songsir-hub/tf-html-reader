@@ -92,6 +92,9 @@ jobs:
       - name: TTS language fix invariant (2026-11-16 cfgKey + setLanguage order)
         run: python3 tests/verify_tts_language_fix.py
 
+      - name: Android multi-language (scripts / native fallback / setLanguage / weak voice) verification
+        run: node tests/verify_android_multilang.js
+
       - name: Books-start (API 26 branch) verification
         run: python3 tests/verify_books_start.py
 
