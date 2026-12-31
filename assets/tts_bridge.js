@@ -1275,12 +1275,10 @@ var UI_TXT = UI_DICT[UI_LANG] || UI_DICT['en'];
        before recovery; 6s keeps the perceived gap short while still letting a
        legitimately long sentence finish. */
     var baseMs = Math.max(10000, head.text.length * 500 + 6000);
-    /* 2026-12-08 FIX (Song): the 1.6.3 counter stored _stuck on the utterance
-       object, but fillWindow() rebuilds the queue with FRESH utterances, so the
-       marker was always lost -> stuckN never reached 2 -> the watchdog re-read
-       the SAME sentence forever (the "stuck for a long time, not advancing"
-       Song still saw). The counter now lives on the SESSION, keyed by the head
-       chunk index, so it survives queue rebuilds. */
+    /* 2026-12-31 (Song): 本机 MultiTTS 引擎切节（如「我的公寓在中野」→「今天是非常快乐的一天」）
+       时 onEnd 偶尔延迟 8-9s 才到。旧逻辑 stuckN>=1 就 cancel+重发同一段 → 小节标题被念两遍，
+       听感卡顿。放宽为允许 2 次重发、第 3 次才跳句：把切节延迟宽限掉，同时保留「引擎真卡死
+       最终会跳句」的兜底。串行发段下每次重发都会 re-arm armWatchdog，_stuckMap 计数递增。 */
     if (!s._stuckMap) s._stuckMap = {};
     var stuckN = s._stuckMap[head.idx] || 0;
     s.timer = setTimeout(function () {
